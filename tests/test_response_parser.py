@@ -224,3 +224,86 @@ class TestCategory:
         df = parse_json_response('{"recommendations": [{"text": "t", "grade": "NO_RECOMMENDATION", "level": "NA"}]}')
         assert df["category"].tolist() == ["no_recommendation"]
         assert list(parse_json_response("").columns) == ["recommendation", "class", "LOE", "category"]
+
+
+class TestWrappedLines:
+    """Audit I1: the model copies PDF line breaks; only the last line of a record carries the pipes.
+
+    Examples are verbatim from snapshot 8's stored responses.
+    """
+
+    def _parse(self, raw):
+        from extraction.response_parser import WrapMode
+        return parse_llm_response(raw, wrap=WrapMode.JOIN)
+
+    def test_first_record_wrapped_keeps_its_start(self):
+        # Legacy stored "tion": boilerplate removal dropped the line above the first pipe
+        raw = ("We suggest a restrictive transfusion threshold (7  g/dL) in critically ill adults with prolonged "
+               "weaning from mechanical ventila-\n"
+               "tion (conditional recommendation, low certainty). | conditional for | low")
+        df = self._parse(raw)
+        assert len(df) == 1
+        assert df.iloc[0]["recommendation"].startswith("We suggest a restrictive transfusion threshold")
+        assert "ventilation (conditional" in df.iloc[0]["recommendation"]
+        assert (df.iloc[0]["class"], df.iloc[0]["LOE"]) == ("conditional for", "low")
+
+    def test_wrapped_record_after_another(self):
+        raw = ("We suggest against the use of IV immunoglobulins in patients with sepsis | Weak Against | Low\n"
+               "We recommend using a target tidal volume of 6 mL/kg predicted body weight in adult patients with \n"
+               "sepsis-induced acute respiratory distress syndrome (ARDS) | Strong For | High")
+        df = self._parse(raw)
+        assert len(df) == 2
+        assert df.iloc[1]["recommendation"].startswith("We recommend using a target tidal volume")
+        assert df.iloc[1]["recommendation"].endswith("(ARDS)")
+
+    def test_bulleted_list_joins_onto_its_stem(self):
+        raw = ("To optimize resource use, we suggest guiding ICU admissions on the basis of a combination of\n"
+               "• Available clinical expertise\n"
+               "• Diagnosis\n"
+               "• Prognosis | Conditional For | Low")
+        df = self._parse(raw)
+        assert len(df) == 1
+        rec = df.iloc[0]["recommendation"]
+        assert rec.startswith("To optimize resource use") and "Diagnosis" in rec and rec.endswith("Prognosis")
+
+    def test_hyphenated_word_rejoined(self):
+        raw = ("We recommend that short-term treatment with a neuro-\n"
+               "muscular blocker may be considered in ventilated patients | Strong For | Very low")
+        assert "neuromuscular blocker" in self._parse(raw).iloc[0]["recommendation"]
+
+    def test_preamble_after_blank_line_not_joined(self):
+        raw = ("Based on the provided text, here are the extracted recommendations:\n\n"
+               "We recommend early enteral nutrition in critically ill adults | Strong For | Moderate")
+        assert self._parse(raw).iloc[0]["recommendation"] == (
+            "We recommend early enteral nutrition in critically ill adults")
+
+    def test_preamble_directly_above_not_joined(self):
+        raw = ("**Extracted Recommendations:**\n"
+               "We recommend early enteral nutrition in critically ill adults | Strong For | Moderate")
+        assert self._parse(raw).iloc[0]["recommendation"] == (
+            "We recommend early enteral nutrition in critically ill adults")
+
+    def test_empty_and_grade_only_text_rejected_and_counted(self):
+        raw = ("(Conditional recommendation, moderate certainty evidence). | Conditional For | Moderate\n"
+               "Strong For | Moderate\n"
+               "| Strong For | High\n"
+               "We recommend early enteral nutrition in critically ill adults | Strong For | Moderate")
+        df = self._parse(raw)
+        assert df["recommendation"].tolist() == ["We recommend early enteral nutrition in critically ill adults"]
+        assert df.attrs["n_rejected"] == 3
+
+    def test_short_fragment_rejected(self):
+        raw = "ness | Strong For | Low\nratio < 150 | Weak For | Moderate"
+        df = self._parse(raw)
+        assert df.empty and df.attrs["n_rejected"] == 2
+
+    def test_legacy_mode_unchanged(self):
+        # v0–v2 replay must parse exactly as before
+        raw = "We suggest a restrictive threshold in adults with prolonged ventila-\ntion. | conditional for | low"
+        assert parse_llm_response(raw)["recommendation"].tolist() == ["tion."]
+
+    def test_sentinel_line_neither_joined_nor_drops_the_chunk(self):
+        # Legacy: the sentinel anywhere in the response dropped every record of the chunk (audit I10)
+        raw = "NO_RECOMMENDATIONS_FOUND\nWe recommend early enteral nutrition in critically ill adults | Strong For | Moderate"
+        assert self._parse(raw)["recommendation"].tolist() == [
+            "We recommend early enteral nutrition in critically ill adults"]

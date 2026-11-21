@@ -162,6 +162,7 @@ class ExtractionRun:
     error: Optional[str] = None
     code_sha: Optional[str] = None  # git HEAD at run time; not part of the version
     pdf_sha256: Optional[str] = None  # bytes of the PDF the run read; None for runs before migration 4
+    n_rejected: Optional[int] = None  # parser fragments rejected (v3); None before migration 7
 
 
 @dataclass(frozen=True)

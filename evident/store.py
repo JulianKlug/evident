@@ -156,6 +156,10 @@ _MIGRATIONS = [
         # Extraction source hash, part of the version id from v3 (audit I8)
         "ALTER TABLE extractor_version ADD COLUMN code_sha256 TEXT",
     ]),
+    (7, [
+        # Parsed records rejected as fragments (audit I1)
+        "ALTER TABLE extraction_run ADD COLUMN n_rejected INTEGER",
+    ]),
 ]
 _CODE_SCHEMA_VERSION = _MIGRATIONS[-1][0]
 
@@ -465,7 +469,7 @@ class Store:
 
     def finish_run(self, run_id: int, recs: list[RawRecommendation],
                    calls: list[LlmCall], n_pages: int,
-                   few_shot: Optional[list[dict]] = None) -> RunStatus:
+                   few_shot: Optional[list[dict]] = None, n_rejected: int = 0) -> RunStatus:
         """few_shot: examples the extractor actually used, known only after the run; replaces start_run's."""
         status = RunStatus.SUCCEEDED if recs else RunStatus.FAILED_EMPTY
         started_at = self._run_started_at(run_id)
@@ -478,9 +482,9 @@ class Store:
             self._insert_calls(run_id, calls)
             self._conn.execute(
                 """UPDATE extraction_run SET status = ?, finished_at = ?, duration_s = ?,
-                                              n_pages = ?, n_llm_calls = ?
+                                              n_pages = ?, n_llm_calls = ?, n_rejected = ?
                    WHERE id = ?""",
-                (status.value, finished_at, duration_s, n_pages, len(calls), run_id),
+                (status.value, finished_at, duration_s, n_pages, len(calls), n_rejected, run_id),
             )
             if few_shot is not None:
                 self._conn.execute(

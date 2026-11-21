@@ -457,6 +457,7 @@ class StatusReport:
     eta_s: Optional[float] = None
     slow: list[tuple[str, float]] = field(default_factory=list)
     outliers: list[tuple[str, str]] = field(default_factory=list)
+    rejected: list[tuple[str, int]] = field(default_factory=list)  # runs whose parser rejected fragments
     coverage_gaps: list[str] = field(default_factory=list)
     failures: list[tuple[str, str]] = field(default_factory=list)  # every failed run, as history
     gate: Optional[GateResult] = None
@@ -796,6 +797,8 @@ def status(deps: PipelineDeps, target: StatusTarget = StatusTarget.LATEST,
         slow=[(guidelines[r.guideline_id].doi, r.duration_s) for r in runs
               if r.status == RunStatus.SUCCEEDED and median_s and r.duration_s > _SLOW_FACTOR * median_s],
         outliers=_outliers(store, snap.id, guidelines),
+        rejected=[(guidelines[r.guideline_id].doi, r.n_rejected) for r in runs
+                  if r.status == RunStatus.SUCCEEDED and r.n_rejected],
         coverage_gaps=_coverage_gaps(store, snap.id, load_manifest(deps.manifest_path)),
         failures=[(guidelines[r.guideline_id].doi, r.error or "") for r in runs if r.status == RunStatus.FAILED],
         gate=validation.gate if validation else None,
@@ -926,7 +929,8 @@ def _extract(deps: PipelineDeps, snapshot_id: int, cfg: ExtractorConfig, g: Guid
         _log.warning("  failed: %s", error)
         return error
 
-    run_status = deps.store.finish_run(run_id, out.recs, out.calls, out.n_pages, few_shot=out.few_shot)
+    run_status = deps.store.finish_run(run_id, out.recs, out.calls, out.n_pages, few_shot=out.few_shot,
+                                       n_rejected=out.n_rejected)
     _log.info("  %s: %d recs, %d calls", run_status.value, len(out.recs), len(out.calls))
     return None
 

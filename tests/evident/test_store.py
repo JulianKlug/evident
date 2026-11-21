@@ -88,7 +88,7 @@ class TestMigrations:
         conn = sqlite3.connect(path)
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         assert tables == _TABLES
-        assert conn.execute("SELECT version FROM schema_version").fetchall() == [(6,)]
+        assert conn.execute("SELECT version FROM schema_version").fetchall() == [(7,)]
 
     def test_v1_file_migrates_to_latest_keeping_rows(self, tmp_path, monkeypatch):
         path = str(tmp_path / "db.sqlite")
@@ -434,3 +434,11 @@ class TestReject:
         snapshot_id, _ = snapshot
         with pytest.raises(ValueError):
             store.reject_snapshot(snapshot_id, " ")
+
+
+def test_finish_run_stores_parser_rejects(store, snapshot):
+    # Audit I1: fragments the parser rejected stay visible on the run
+    snap, gids = snapshot
+    run = store.start_run(snap, gids[0], ThinkingMode.OFF, few_shot=[])
+    store.finish_run(run, [_REC], [_CALL], n_pages=10, n_rejected=3)
+    assert store.runs(snap)[0].n_rejected == 3

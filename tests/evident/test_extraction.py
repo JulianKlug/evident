@@ -25,6 +25,7 @@ from evident.extraction import (
     version_for,
 )
 from extraction.deduplication import DedupKey
+from extraction.response_parser import WrapMode
 from extraction.llm_client import LLMResponse, ThinkMode
 from extraction.pdf_loader import PDFPage
 from tests.legacy_golden import FakeEncoder, expected_path, load_fixture
@@ -65,6 +66,11 @@ class TestConfig:
         with open("configs/v0_qwen38-64k_dedup097.json") as f:
             stored = f.read()
         assert "dedup_key" not in ExtractorConfig.from_json(stored).to_json()
+
+    def test_default_wrap_left_out_of_canonical_json(self):
+        assert "wrap" not in json.loads(_CFG.to_json())
+        with pytest.raises(ValueError, match="wrap"):
+            dataclasses.replace(_CFG, mode=ExtractionMode.SELF_CONSISTENCY, wrap=WrapMode.JOIN)
 
     def test_alphanumeric_dedup_refused_with_self_consistency(self):
         with pytest.raises(ValueError, match="dedup_key"):
@@ -234,6 +240,20 @@ class TestRun:
                Models(similarity=None))
 
         assert seen["dedup_key"] == DedupKey.ALPHANUMERIC
+
+    def test_wrap_forwarded_and_rejects_reported(self, acp, monkeypatch):
+        # Audit I1: v3 joins wrapped lines; the run reports how many fragments the parser rejected
+        seen = {}
+
+        def fake_extract(source, **kwargs):
+            seen.update(kwargs)
+            return extractor_mod.ExtractionResult(pd.DataFrame(columns=["recommendation"]), 0, 0, 0, 0,
+                                                  n_rejected=2)
+        monkeypatch.setattr(ex, "extract_guideline", fake_extract)
+
+        out = ex.run(dataclasses.replace(acp["cfg"], wrap=WrapMode.JOIN), acp["pdf"], _DOI, Models(similarity=None))
+
+        assert seen["wrap"] == WrapMode.JOIN and out.n_rejected == 2
 
     def test_zero_shot_skips_examples(self, acp):
         cfg = dataclasses.replace(acp["cfg"], few_shot=FewShotMode.ZERO_SHOT)

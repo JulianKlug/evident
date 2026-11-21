@@ -348,6 +348,13 @@ class TestStatus:
         world.store._conn.execute("UPDATE extraction_run SET duration_s = 10.0 WHERE guideline_id = ?", (gid,))
         assert [doi for doi, _ in status(world.deps()).slow] == [_C]
 
+    def test_parser_rejects_listed(self, world):
+        # Audit I1: a run whose parser rejected fragments is named, with the count
+        snapshot(world.deps(), _NEW, CONFIG)
+        gid = world.store.get_guideline(_C).id
+        world.store._conn.execute("UPDATE extraction_run SET n_rejected = 2 WHERE guideline_id = ?", (gid,))
+        assert status(world.deps()).rejected == [(_C, 2)]
+
     def test_low_recall_outlier(self, world):
         # B (ESICM) extracts 9 recs, C (ESICM) 1: below half of the ESICM median 5
         class _Verbose(FakeRunner):

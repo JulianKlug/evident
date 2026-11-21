@@ -26,6 +26,7 @@ from extraction.deduplication import DedupKey
 from extraction.extractor import CallRecord, chunk_prompt_hashes, extract_guideline
 from extraction.llm_client import OllamaClient, ThinkMode
 from extraction.prompts import PromptStrategy, PromptVersion, build_prompt
+from extraction.response_parser import WrapMode
 from extraction.self_consistency import self_consistency_extract
 
 _BIOLORD = "FremyCompany/BioLORD-2023"
@@ -75,9 +76,10 @@ _ENUM_FIELDS = {
     "ml_filter": MlFilterMode,
     "dedup_key": DedupKey,
     "code_hash": CodeHashMode,
+    "wrap": WrapMode,
 }
 # field → default omitted from the canonical JSON
-_ADDED_FIELD_DEFAULTS = {"dedup_key": DedupKey.WHITESPACE, "code_hash": CodeHashMode.OFF}
+_ADDED_FIELD_DEFAULTS = {"dedup_key": DedupKey.WHITESPACE, "code_hash": CodeHashMode.OFF, "wrap": WrapMode.LEGACY}
 _NO_DEFAULT = object()
 _THINK_MODES = {ThinkingMode.OFF: ThinkMode.OFF, ThinkingMode.ON: ThinkMode.ON}
 
@@ -127,6 +129,7 @@ class ExtractorConfig:
     embedding_model: str = _BIOLORD
     dedup_key: DedupKey = DedupKey.WHITESPACE  # v2: ALPHANUMERIC (single pass only)
     code_hash: CodeHashMode = CodeHashMode.OFF
+    wrap: WrapMode = WrapMode.LEGACY  # v3: JOIN (single pass only)
 
     def __post_init__(self):
         # Fail on an unknown prompt or embedding now, not mid-snapshot
@@ -135,6 +138,8 @@ class ExtractorConfig:
             raise ValueError(f"Only {_BIOLORD} is supported, not {self.embedding_model}")
         if self.mode == ExtractionMode.SELF_CONSISTENCY and self.dedup_key != DedupKey.WHITESPACE:
             raise ValueError("dedup_key applies to single-pass extraction only")
+        if self.mode == ExtractionMode.SELF_CONSISTENCY and self.wrap != WrapMode.LEGACY:
+            raise ValueError("wrap applies to single-pass extraction only")
 
     def to_json(self) -> str:
         # Fields added after a version was hashed are left out at their default, so its id still matches
@@ -175,6 +180,7 @@ class ExtractionOutput:
     calls: list[LlmCall]
     n_pages: int
     few_shot: list[dict]  # examples actually used
+    n_rejected: int = 0  # parsed records rejected as fragments
 
 
 def probe_artifacts(cfg: ExtractorConfig) -> Artifacts:
@@ -262,7 +268,7 @@ def run(cfg: ExtractorConfig, pdf_path: str, target_doi: str, models: Models) ->
     else:
         result = extract_guideline(
             pdf_path, dedup_threshold=cfg.dedup_threshold, dedup_model=models.similarity, dedup_key=cfg.dedup_key,
-            **common,
+            wrap=cfg.wrap, **common,
         )
 
     return ExtractionOutput(
@@ -270,6 +276,7 @@ def run(cfg: ExtractorConfig, pdf_path: str, target_doi: str, models: Models) ->
         calls=[_to_call(r) for r in result.call_records],
         n_pages=result.n_pages,
         few_shot=examples,
+        n_rejected=getattr(result, "n_rejected", 0),  # self-consistency results have no parser rejects
     )
 
 
