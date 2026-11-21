@@ -88,7 +88,7 @@ class TestMigrations:
         conn = sqlite3.connect(path)
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         assert tables == _TABLES
-        assert conn.execute("SELECT version FROM schema_version").fetchall() == [(5,)]
+        assert conn.execute("SELECT version FROM schema_version").fetchall() == [(6,)]
 
     def test_v1_file_migrates_to_latest_keeping_rows(self, tmp_path, monkeypatch):
         path = str(tmp_path / "db.sqlite")
@@ -101,8 +101,11 @@ class TestMigrations:
             conn.row_factory = sqlite3.Row
             v1 = Store(conn)
             v1._migrate()
-            v1.register_extractor_version(_VERSION)
-            # Raw SQL: upsert_guideline now writes the v5 scale columns, create_snapshot the v2 origin column
+            # Raw SQL: register_extractor_version now writes the v6 code hash, upsert_guideline the v5 scale
+            # columns, create_snapshot the v2 origin column
+            conn.execute("""INSERT INTO extractor_version (id, config_json, model_name, model_digest, created_at)
+                            VALUES (?, ?, ?, ?, 't')""",
+                         (_VERSION.id, _VERSION.config_json, _VERSION.model_name, _VERSION.model_digest))
             gid = conn.execute("""INSERT INTO guideline (doi, society, year, title, topic_id, grading_family,
                                                          added_at)
                                   VALUES ('10.1/a', 'ACP', 2023, 'T', 'topic', 'grade', 't')""").lastrowid
@@ -116,6 +119,7 @@ class TestMigrations:
             assert s.members(1) == [store_mod.SnapshotMember(gid, None, MemberOrigin.INITIAL)]
             assert s.runs(1)[0].code_sha is None
             assert s.get_guideline("10.1/a") is not None
+            assert s.get_extractor_version(_VERSION.id).code_sha256 is None
 
 
     def test_reopen_is_noop(self, tmp_path):

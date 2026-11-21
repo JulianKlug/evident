@@ -152,6 +152,10 @@ _MIGRATIONS = [
         "ALTER TABLE guideline ADD COLUMN strength_scale TEXT",
         "ALTER TABLE guideline ADD COLUMN evidence_scale TEXT",
     ]),
+    (6, [
+        # Extraction source hash, part of the version id from v3 (audit I8)
+        "ALTER TABLE extractor_version ADD COLUMN code_sha256 TEXT",
+    ]),
 ]
 _CODE_SCHEMA_VERSION = _MIGRATIONS[-1][0]
 
@@ -319,10 +323,10 @@ class Store:
         with self._transaction():
             self._conn.execute(
                 """INSERT INTO extractor_version (id, config_json, model_name, model_digest,
-                                                  classifier_sha256, embedding_revision, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                                                  classifier_sha256, embedding_revision, created_at, code_sha256)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                 (v.id, v.config_json, v.model_name, v.model_digest,
-                 v.classifier_sha256, v.embedding_revision, _now()),
+                 v.classifier_sha256, v.embedding_revision, _now(), v.code_sha256),
             )
 
     def get_extractor_version(self, version_id: str) -> Optional[ExtractorVersion]:

@@ -33,6 +33,13 @@ _ZERO_SHOT = "zero_shot"
 _FEW_SHOT = "few_shot"
 _PAGE_PLACEHOLDER = "<text of one guideline page>"
 _POOL_COLUMNS = ("recommendation", "class", "LOE")
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Code that shapes extraction output: prompt text, parsing, dedup, chunking, model calls, this adapter
+_HASHED_SOURCES = tuple(os.path.join(_REPO_ROOT, p) for p in (
+    "extraction/prompts.py", "extraction/response_parser.py", "extraction/deduplication.py",
+    "extraction/extractor.py", "extraction/self_consistency.py", "extraction/llm_client.py",
+    "extraction/pdf_loader.py", "evident/extraction.py",
+))
 
 
 class ExtractionMode(str, Enum):
@@ -55,6 +62,11 @@ class MlFilterMode(str, Enum):
     ON = "on"
 
 
+class CodeHashMode(str, Enum):
+    OFF = "off"  # v0–v2: version id ignores the extraction code
+    ON = "on"    # v3+: a parser, dedup or prompt edit gives a new version id
+
+
 _ENUM_FIELDS = {
     "mode": ExtractionMode,
     "thinking": ThinkingMode,
@@ -62,8 +74,10 @@ _ENUM_FIELDS = {
     "sc_consensus": ConsensusMode,
     "ml_filter": MlFilterMode,
     "dedup_key": DedupKey,
+    "code_hash": CodeHashMode,
 }
-_ADDED_FIELD_DEFAULTS = {"dedup_key": DedupKey.WHITESPACE}  # field → default omitted from the canonical JSON
+# field → default omitted from the canonical JSON
+_ADDED_FIELD_DEFAULTS = {"dedup_key": DedupKey.WHITESPACE, "code_hash": CodeHashMode.OFF}
 _NO_DEFAULT = object()
 _THINK_MODES = {ThinkingMode.OFF: ThinkMode.OFF, ThinkingMode.ON: ThinkMode.ON}
 
@@ -112,6 +126,7 @@ class ExtractorConfig:
     classifier_path: str = "artifacts/classifier/rec_classifier.joblib"
     embedding_model: str = _BIOLORD
     dedup_key: DedupKey = DedupKey.WHITESPACE  # v2: ALPHANUMERIC (single pass only)
+    code_hash: CodeHashMode = CodeHashMode.OFF
 
     def __post_init__(self):
         # Fail on an unknown prompt or embedding now, not mid-snapshot
@@ -145,6 +160,7 @@ class Artifacts:
     classifier_sha256: Optional[str]
     embedding_revision: str
     few_shot_pool_sha256: Optional[str]
+    code_sha256: Optional[str] = None  # None: left out of the identity (versions hashed before it existed)
 
 
 @dataclass(frozen=True)
@@ -167,11 +183,14 @@ def probe_artifacts(cfg: ExtractorConfig) -> Artifacts:
         classifier_sha256=_file_sha256(cfg.classifier_path) if cfg.ml_filter == MlFilterMode.ON else None,
         embedding_revision=_embedding_revision(cfg.embedding_model),
         few_shot_pool_sha256=_few_shot_pool_sha256() if cfg.few_shot == FewShotMode.FEW_SHOT else None,
+        code_sha256=_code_sha256() if cfg.code_hash == CodeHashMode.ON else None,
     )
 
 
 def version_for(cfg: ExtractorConfig, artifacts: Artifacts) -> ExtractorVersion:
-    identity = {"config": json.loads(cfg.to_json()), **asdict(artifacts)}
+    # A missing code hash stays out of the identity, so ids hashed before it existed still match
+    identity = {"config": json.loads(cfg.to_json()),
+                **{k: v for k, v in asdict(artifacts).items() if not (k == "code_sha256" and v is None)}}
     return ExtractorVersion(
         id=hashlib.sha256(_canonical(identity).encode("utf-8")).hexdigest(),
         config_json=cfg.to_json(),
@@ -179,6 +198,7 @@ def version_for(cfg: ExtractorConfig, artifacts: Artifacts) -> ExtractorVersion:
         model_digest=artifacts.model_digest,
         classifier_sha256=artifacts.classifier_sha256,
         embedding_revision=artifacts.embedding_revision,
+        code_sha256=artifacts.code_sha256,
     )
 
 
@@ -188,6 +208,7 @@ def check_artifacts(version: ExtractorVersion, live: Artifacts) -> None:
         "model_digest": version.model_digest,
         "classifier_sha256": version.classifier_sha256,
         "embedding_revision": version.embedding_revision,
+        "code_sha256": version.code_sha256,
     }
     for name, value in stored.items():
         if getattr(live, name) != value:
@@ -315,6 +336,16 @@ def _optional_int(value) -> Optional[int]:
 def _file_sha256(path: str) -> str:
     with open(path, "rb") as f:
         return hashlib.sha256(f.read()).hexdigest()
+
+
+def _code_sha256() -> str:
+    """SHA-256 over the extraction sources, in a fixed order: any edit gives a new version id."""
+    digest = hashlib.sha256()
+    for path in _HASHED_SOURCES:
+        digest.update(os.path.relpath(path, _REPO_ROOT).encode("utf-8"))
+        with open(path, "rb") as f:
+            digest.update(hashlib.sha256(f.read()).digest())
+    return digest.hexdigest()
 
 
 def _embedding_revision(repo_id: str) -> str:

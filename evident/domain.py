@@ -130,6 +130,7 @@ class ExtractorVersion:
     classifier_sha256: Optional[str] = None
     embedding_revision: Optional[str] = None
     created_at: Optional[str] = None
+    code_sha256: Optional[str] = None  # extraction sources (code_hash on); None for v0–v2
 
 
 @dataclass(frozen=True)

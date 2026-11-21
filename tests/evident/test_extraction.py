@@ -14,6 +14,7 @@ from evident.domain import Category, ThinkingMode
 from evident.extraction import (
     ArtifactMismatchError,
     Artifacts,
+    CodeHashMode,
     ConsensusMode,
     ExtractionMode,
     ExtractorConfig,
@@ -112,6 +113,40 @@ class TestVersion:
 
     def test_check_artifacts_ok(self):
         check_artifacts(version_for(_CFG, _ARTIFACTS), _ARTIFACTS)
+
+
+class TestCodeHash:
+    """Audit I8: a parser, dedup or prompt edit must not run under an existing version id."""
+
+    def test_off_by_default_keeps_v2_identity(self):
+        # v2 (snapshot 8) was hashed without code: its config JSON and id must not change
+        assert "code_hash" not in json.loads(_CFG.to_json())
+        assert version_for(_CFG, _ARTIFACTS).id == version_for(_CFG, dataclasses.replace(_ARTIFACTS)).id
+
+    def test_repo_v2_version_id_unchanged(self):
+        with open("configs/v2_qwen38-64k_alnum.json") as f:
+            assert "code_hash" not in ExtractorConfig.from_json(f.read()).to_json()
+
+    def test_code_change_changes_id(self):
+        cfg = dataclasses.replace(_CFG, code_hash=CodeHashMode.ON)
+        a = dataclasses.replace(_ARTIFACTS, code_sha256="c1")
+        b = dataclasses.replace(_ARTIFACTS, code_sha256="c2")
+        assert version_for(cfg, a).id != version_for(cfg, b).id
+
+    def test_code_drift_named(self):
+        cfg = dataclasses.replace(_CFG, code_hash=CodeHashMode.ON)
+        version = version_for(cfg, dataclasses.replace(_ARTIFACTS, code_sha256="c1"))
+        with pytest.raises(ArtifactMismatchError) as err:
+            check_artifacts(version, dataclasses.replace(_ARTIFACTS, code_sha256="c2"))
+        assert err.value.field == "code_sha256"
+
+    def test_code_sha256_covers_parser_source(self, tmp_path, monkeypatch):
+        parser = tmp_path / "response_parser.py"
+        parser.write_text("a = 1\n")
+        monkeypatch.setattr(ex, "_HASHED_SOURCES", (str(parser),))
+        before = ex._code_sha256()
+        parser.write_text("a = 2\n")
+        assert ex._code_sha256() != before
 
 
 class _Client:
