@@ -307,3 +307,22 @@ class TestWrappedLines:
         raw = "NO_RECOMMENDATIONS_FOUND\nWe recommend early enteral nutrition in critically ill adults | Strong For | Moderate"
         assert self._parse(raw)["recommendation"].tolist() == [
             "We recommend early enteral nutrition in critically ill adults"]
+
+
+class TestTemplateEcho:
+    """Audit I4: a grade copied from the prompt template is no grade; the record stays, the axis is blanked."""
+
+    def test_echoed_axes_blanked(self):
+        from extraction.response_parser import WrapMode
+        raw = ("We recommend integrating principles of palliative care into the care plan | "
+               "strong/conditional [for/against] | high/moderate/low/very low\n"
+               "We suggest against routine use of procalcitonin in adults with sepsis | strong/conditional against | low")
+        df = parse_llm_response(raw, wrap=WrapMode.JOIN)
+        assert df["class"].tolist() == ["", ""]
+        assert df["LOE"].tolist() == ["", "low"]
+
+    def test_real_grades_kept(self):
+        from extraction.response_parser import WrapMode
+        raw = "We recommend early enteral nutrition in critically ill adults | Conditional For | Very Low"
+        df = parse_llm_response(raw, wrap=WrapMode.JOIN)
+        assert (df.iloc[0]["class"], df.iloc[0]["LOE"]) == ("Conditional For", "Very Low")

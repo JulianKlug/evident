@@ -84,3 +84,23 @@ class TestPromptVersion:
                "strength of recommendation and NA as the level of confidence" in prompt
         assert "write NO_RECOMMENDATION as the strength of recommendation and NA as the level of confidence" in prompt
         assert "statements without an explicit" not in prompt
+
+
+class TestPromptV2:
+    """Audit I4: V0 lists the grades as a template ("strong/conditional [for/against]"), which the model copied
+    as a grade in 21 snapshot-8 rows; V2 names each value and asks for one line per recommendation."""
+
+    def _prompt(self):
+        return build_prompt("page", PromptStrategy(name="zero_shot", scheme=GRADE, prompt_version=PromptVersion.V2))
+
+    def test_no_template_placeholders(self):
+        prompt = self._prompt()
+        assert "strong/conditional" not in prompt and "high/moderate/low/very low" not in prompt
+        assert "Strong For, Strong Against, Conditional For, Conditional Against" in prompt
+        assert "High, Moderate, Low, Very Low" in prompt
+
+    def test_one_line_per_recommendation(self):
+        assert "ONE line" in self._prompt()
+
+    def test_graded_scope_as_v0(self):
+        assert "BEST_PRACTICE" not in self._prompt()

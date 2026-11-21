@@ -45,6 +45,9 @@ _BULLET = re.compile(r"^\s*[-*\u2022]\s*")
 _TEXT_GRADE_TAIL = re.compile(r"\(?[^()]*\b(?:recommendation|evidence|certainty)\b[^()]*\)\W*$", re.IGNORECASE)
 _WORD = re.compile(r"[A-Za-z]{2,}")
 _MIN_WORDS = 3  # "tion", "Prognosis", "ratio < 150", "Strong For": fragments, not recommendations
+# Grade copied from the V0 prompt template: "strong/conditional [for/against]", "high/moderate/low/very low"
+_TEMPLATE_ECHO = re.compile(r"\bstrong\s*/\s*conditional\b|\bhigh\s*/\s*moderate\b|\blow\s*/\s*very low\b",
+                            re.IGNORECASE)
 
 
 def _to_frame(records: list[dict]) -> pd.DataFrame:
@@ -186,7 +189,7 @@ def _parse_joined(text: str) -> pd.DataFrame:
     if not records:
         records = _fallback_csv_parse(_remove_boilerplate(text))
 
-    kept = [r for r in records if not _is_fragment(r["recommendation"])]
+    kept = [_blank_template_echo(r) for r in records if not _is_fragment(r["recommendation"])]
     df = _to_frame(kept) if kept else pd.DataFrame(columns=_COLUMNS)
     return _with_rejected(df, len(records) - len(kept))
 
@@ -225,6 +228,11 @@ def _join_lines(lines: list[str]) -> str:
 def _is_fragment(rec: str) -> bool:
     """Too few words once a printed grade is removed: a line split off its record, not a recommendation."""
     return len(_WORD.findall(_TEXT_GRADE_TAIL.sub("", rec))) < _MIN_WORDS
+
+
+def _blank_template_echo(record: dict) -> dict:
+    """An axis copied from the prompt template carries no grade: blank it, so it maps as unmapped."""
+    return {k: ("" if k in ("class", "LOE") and _TEMPLATE_ECHO.search(v) else v) for k, v in record.items()}
 
 
 def _with_rejected(df: pd.DataFrame, n_rejected: int) -> pd.DataFrame:
