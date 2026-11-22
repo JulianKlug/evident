@@ -41,6 +41,7 @@ from evident.extraction import (
     replay,
     run,
 )
+from evident.domain import GateResult
 from evident.harmonization import UnsupportedGradingFamilyError
 from evident.paper import AnalysisConfig
 from evident.publishing import DraftFieldError
@@ -128,16 +129,23 @@ def _snapshot(args, deps) -> int:
     return _EXIT_OK
 
 
+# 12 labelled guidelines cannot show non-inferiority; a pass only means no regression was detected
+_GATE_WORDING = {GateResult.PASS: "pass (not proven worse)"}
+
+
 def _validate(args, deps) -> int:
     report = pipeline.validate(deps, args.snapshot)
     gate = report.gate
     baseline = f"{report.baseline_snapshot_id} [{report.baseline_model}]" if report.baseline_snapshot_id else "none"
-    print(f"snapshot {report.snapshot_id} [{report.model}] vs baseline {baseline}: {gate.result.value}")
+    print(f"snapshot {report.snapshot_id} [{report.model}] vs baseline {baseline}: "
+          f"{_GATE_WORDING.get(gate.result, gate.result.value)}")
     _print_metrics(f"candidate {report.model}", gate.candidate)
     if gate.baseline:
         _print_metrics(f"baseline {report.baseline_model}", gate.baseline)
         print(f"  diff F1 {_fmt(gate.f1_diff)} {_fmt_ci(gate.f1_diff_ci)}, "
               f"combined {_fmt(gate.combined_diff)} {_fmt_ci(gate.combined_diff_ci)}")
+    for doi, before, after in gate.lost_tp:
+        print(f"  lost matches {doi}: {before} → {after}")
     return _EXIT_OK
 
 

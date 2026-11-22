@@ -126,6 +126,21 @@ class TestGate:
         assert gate(a, b, seed=3).to_json() == gate(a, b, seed=3).to_json()
         assert json.loads(gate(a, b).to_json())["result"] in {"pass", "fail"}
 
+    def test_regression_confined_to_three_guidelines_fails(self):
+        # Audit I5: 3 of 12 guidelines extracting nothing passed the CI rule ((9/12)^12 > 2.5% of draws)
+        lost = {f"g{i}": dict(tp=0, fn=6, combined=0) for i in range(3)}
+        report = gate(_scores(**lost), _scores())
+        assert report.result == GateResult.FAIL
+        assert [doi for doi, _, _ in report.lost_tp] == ["10.1/00", "10.1/01", "10.1/02"]
+
+    def test_three_lost_in_one_guideline_fails(self):
+        report = gate(_scores(g5=dict(tp=2, fn=4, combined=2)), _scores())
+        assert report.result == GateResult.FAIL and report.lost_tp == (("10.1/05", 5, 2),)
+
+    def test_two_lost_in_one_guideline_passes(self):
+        report = gate(_scores(g5=dict(tp=3, fn=3, combined=3)), _scores())
+        assert report.result == GateResult.PASS and report.lost_tp == ()
+
     def test_different_guidelines_refused(self):
         other = SnapshotScore(tuple(dataclasses.replace(g, doi="x" + g.doi) for g in _scores().per_guideline))
         with pytest.raises(ValueError):
