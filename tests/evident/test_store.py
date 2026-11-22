@@ -451,3 +451,14 @@ def test_grade_conflict_round_trips(store, snapshot):
     run = store.start_run(snap, gids[0], ThinkingMode.OFF, few_shot=[])
     store.finish_run(run, [dataclasses.replace(_REC, grade_conflict=True)], [_CALL], n_pages=10)
     assert store.recommendations(run)[0].grade_conflict is True
+
+
+def test_latest_published_by_publication_time(store, snapshot):
+    # Audit I10: "latest published" ordered by id picked a higher-id snapshot published earlier
+    snap_a, gids = snapshot
+    snap_b = store.create_snapshot("v1", gids)
+    store._conn.execute("UPDATE snapshot SET state = 'published', published_at = '2026-01-02' WHERE id = ?", (snap_a,))
+    store._conn.execute("UPDATE snapshot SET state = 'published', published_at = '2026-01-01' WHERE id = ?", (snap_b,))
+    assert store.latest_snapshot(SnapshotState.PUBLISHED).id == snap_a
+    assert store.published_before(snap_a).id == snap_b
+    assert store.published_before(snap_b) is None

@@ -436,8 +436,20 @@ class Store:
         return [self._snapshot_from_row(r) for r in rows]
 
     def latest_snapshot(self, state: SnapshotState) -> Optional[Snapshot]:
+        # Published: the last one published, which need not be the highest id
+        order = "published_at DESC, id DESC" if state == SnapshotState.PUBLISHED else "id DESC"
         row = self._conn.execute(
-            "SELECT * FROM snapshot WHERE state = ? ORDER BY id DESC LIMIT 1", (state.value,),
+            f"SELECT * FROM snapshot WHERE state = ? ORDER BY {order} LIMIT 1", (state.value,),
+        ).fetchone()
+        return self._snapshot_from_row(row) if row else None
+
+    def published_before(self, snapshot_id: int) -> Optional[Snapshot]:
+        """The snapshot published last before `snapshot_id` was: its gate baseline."""
+        row = self._conn.execute(
+            """SELECT * FROM snapshot WHERE state = ? AND published_at <
+                   (SELECT published_at FROM snapshot WHERE id = ?)
+               ORDER BY published_at DESC, id DESC LIMIT 1""",
+            (SnapshotState.PUBLISHED.value, snapshot_id),
         ).fetchone()
         return self._snapshot_from_row(row) if row else None
 

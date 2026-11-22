@@ -167,6 +167,19 @@ class TestValidate:
         assert report.gate.result == GateResult.FAIL
 
 
+    def test_revalidating_the_published_snapshot_keeps_its_baseline(self, world):
+        # Audit I6: re-validating published snapshot 8 stored no_baseline over its pass vs snapshot 5
+        first = _published(world)
+        second = snapshot(world.deps(), _NEW, WORSE_CONFIG).snapshot_id
+        validate(world.deps())
+        publish(world.deps(), accept_regression="test")
+
+        report = validate(world.deps(), second)
+
+        assert report.baseline_snapshot_id == first.id
+        assert world.store.latest_validation(second).baseline_snapshot_id == first.id
+
+
 class TestPublish:
     def test_nothing_to_publish(self, world):
         with pytest.raises(NothingToPublishError):

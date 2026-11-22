@@ -530,8 +530,11 @@ def validate(deps: PipelineDeps, snapshot_id: Optional[int] = None) -> Validatio
     if target is None:
         raise NoSnapshotToValidateError()
 
-    published = deps.store.latest_snapshot(SnapshotState.PUBLISHED)
-    baseline = published if published and published.id != target.id else None
+    # A published target keeps the baseline it was gated against: the snapshot published before it
+    if target.state == SnapshotState.PUBLISHED:
+        baseline = deps.store.published_before(target.id)
+    else:
+        baseline = deps.store.latest_snapshot(SnapshotState.PUBLISHED)
 
     labelled = deps.labelled()
     candidate_score = _score_snapshot(deps, target.id, labelled)
