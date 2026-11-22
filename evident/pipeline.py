@@ -208,6 +208,8 @@ class PipelineDeps:
     search_path: Optional[str] = None  # corpus/search.json, the search window; None → not checked or recorded
     release_archive_dir: Optional[str] = None  # one dir per new release (record + DB backup); None → no archive
     prompt_hashes: Optional[Callable[[ExtractorConfig, str, str], dict[int, str]]] = None  # rebind-pdf; no LLM
+    # snapshot --replay-from: (config, pdf path, doi, stored calls) → output, no LLM
+    replayer: Optional[Callable[[ExtractorConfig, str, str, list[LlmCall]], ExtractionOutput]] = None
     rebind_log_path: Optional[str] = None  # CSV appended per rebind: doi, run, old and new PDF SHA-256
 
 
@@ -361,6 +363,13 @@ class PromptMismatchError(PipelineError):
         self.detail = detail
 
 
+class ReplaySourceMissingError(PipelineError):
+    def __init__(self, snapshot_id: int, dois: list[str]):
+        super().__init__(f"snapshot {snapshot_id} has no succeeded run to replay for: {', '.join(dois)}")
+        self.snapshot_id = snapshot_id
+        self.dois = dois
+
+
 class ManifestEntryMissingError(PipelineError):
     def __init__(self, filename: str):
         super().__init__(f"No manifest row with pdf_filename {filename}; add the manifest row first")
@@ -474,8 +483,11 @@ class StatusReport:
 # ── commands ────────────────────────────────────────────────────
 
 def snapshot(deps: PipelineDeps, start: SnapshotStart, config: Optional[ExtractorConfig] = None,
-             excludes: Sequence[tuple[str, str]] = ()) -> SnapshotReport:
+             excludes: Sequence[tuple[str, str]] = (), replay_from: Optional[int] = None) -> SnapshotReport:
+    """replay_from: rebuild each run from that snapshot's stored responses instead of calling the model."""
     entries = _sync(deps)
+    if replay_from is not None:
+        deps = replace(deps, runner=_replay_runner(deps, replay_from, entries))
     if start == SnapshotStart.NEW:
         snapshot_id, cfg = _new_snapshot(deps, config, entries)
     else:
@@ -894,6 +906,28 @@ def _new_manifest_members(deps: PipelineDeps, snapshot_id: int) -> list[int]:
     members = {m.guideline_id for m in deps.store.members(snapshot_id)}
     gids = [deps.store.get_guideline(e.doi).id for e in entries]
     return [gid for gid in gids if gid not in members]
+
+
+def _replay_runner(deps: PipelineDeps, source_id: int, entries: list[ManifestEntry]):
+    """A runner that feeds each guideline's stored calls (active run of `source_id`) to deps.replayer.
+
+    Checked up front: every manifest guideline needs a succeeded source run, or nothing is created.
+    """
+    source_runs = {}
+    missing = []
+    for e in entries:
+        g = deps.store.get_guideline(e.doi)
+        run = deps.store.active_run(source_id, g.id) if g else None
+        if run is None:
+            missing.append(e.doi)
+            continue
+        source_runs[e.doi] = run.id
+    if missing:
+        raise ReplaySourceMissingError(source_id, missing)
+
+    def runner(cfg: ExtractorConfig, pdf_path: str, doi: str) -> ExtractionOutput:
+        return deps.replayer(cfg, pdf_path, doi, deps.store.llm_calls(source_runs[doi]))
+    return runner
 
 
 def _extract_members(deps: PipelineDeps, snapshot_id: int, cfg: ExtractorConfig, gids: list[int],

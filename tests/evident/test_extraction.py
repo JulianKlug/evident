@@ -285,6 +285,22 @@ class TestRun:
         ex.run(acp["cfg"], acp["pdf"], _DOI, Models(similarity=None))
         assert seen["grade_axes"] is None
 
+    def test_replay_reproduces_run_without_the_model(self, acp):
+        # Rebuild a run from its stored responses: same rows, no model call
+        out = ex.run(acp["cfg"], acp["pdf"], _DOI, Models(similarity=None))
+        n_calls = len(acp["client"].kwargs)
+
+        replayed = ex.replay(acp["cfg"], acp["pdf"], _DOI, out.calls, Models(similarity=None))
+
+        assert replayed.recs == out.recs and replayed.calls == out.calls
+        assert len(acp["client"].kwargs) == n_calls
+
+    def test_replay_refuses_other_prompts(self, acp):
+        out = ex.run(acp["cfg"], acp["pdf"], _DOI, Models(similarity=None))
+        tampered = [dataclasses.replace(out.calls[0], prompt_sha256="other")] + out.calls[1:]
+        with pytest.raises(ex.ReplayPromptMismatchError):
+            ex.replay(acp["cfg"], acp["pdf"], _DOI, tampered, Models(similarity=None))
+
     def test_zero_shot_skips_examples(self, acp):
         cfg = dataclasses.replace(acp["cfg"], few_shot=FewShotMode.ZERO_SHOT)
         out = ex.run(cfg, acp["pdf"], _DOI, Models(similarity=None))

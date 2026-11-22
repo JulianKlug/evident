@@ -24,7 +24,7 @@ from evident.domain import Category, ExtractorVersion, GradingFamily, LlmCall, R
 from evident.harmonization import harmonize
 from extraction.datasets import get_few_shot_examples, load_acp_datasets, load_icu_datasets
 from extraction.deduplication import DedupKey
-from extraction.extractor import CallRecord, chunk_prompt_hashes, extract_guideline
+from extraction.extractor import CallRecord, chunk_prompt_hashes, extract_guideline, replay_guideline
 from extraction.llm_client import OllamaClient, ThinkMode
 from extraction.prompts import PromptStrategy, PromptVersion, build_prompt
 from extraction.response_parser import WrapMode
@@ -102,6 +102,12 @@ class ArtifactMismatchError(ExtractionError):
         self.field = field
         self.stored = stored
         self.live = live
+
+
+class ReplayPromptMismatchError(ExtractionError):
+    def __init__(self, doi: str):
+        super().__init__(f"{doi}: stored responses answer other prompts than this config sends; replay refused")
+        self.doi = doi
 
 
 class PdfMissingError(ExtractionError):
@@ -288,6 +294,33 @@ def run(cfg: ExtractorConfig, pdf_path: str, target_doi: str, models: Models) ->
         n_pages=result.n_pages,
         few_shot=examples,
         n_rejected=getattr(result, "n_rejected", 0),  # self-consistency results have no parser rejects
+    )
+
+
+def replay(cfg: ExtractorConfig, pdf_path: str, target_doi: str, calls: list[LlmCall],
+           models: Models) -> ExtractionOutput:
+    """run() on stored responses: parse and dedup with this config, no model call.
+
+    Only when every stored call answers the prompt this config would send (same prompt version, few-shot
+    draw, PDF text); otherwise ReplayPromptMismatchError. Single pass only.
+    """
+    if cfg.mode != ExtractionMode.SINGLE_PASS or cfg.ml_filter == MlFilterMode.ON:
+        raise ValueError("replay covers single-pass extraction without the ML filter")
+    if {c.chunk_id: c.prompt_sha256 for c in calls} != prompt_hashes(cfg, pdf_path, target_doi):
+        raise ReplayPromptMismatchError(target_doi)
+
+    ordered = sorted(calls, key=lambda c: c.chunk_id)
+    result = replay_guideline(
+        pdf_path, [c.raw_text for c in ordered], pages_per_chunk=cfg.pages_per_chunk,
+        dedup_threshold=cfg.dedup_threshold, dedup_model=models.similarity, dedup_key=cfg.dedup_key,
+        wrap=cfg.wrap, grade_axes=_grade_axes if cfg.dedup_grades == DedupGrades.AWARE else None,
+    )
+    return ExtractionOutput(
+        recs=[_to_rec(i, row) for i, row in enumerate(result.recommendations_df.to_dict("records"))],
+        calls=list(calls),
+        n_pages=result.n_pages,
+        few_shot=_examples(cfg, target_doi),
+        n_rejected=result.n_rejected,
     )
 
 

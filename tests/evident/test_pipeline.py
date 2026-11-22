@@ -7,8 +7,8 @@ import os
 
 import pytest
 
-from evident.domain import GateResult, MemberOrigin, RunStatus, SnapshotState, ThinkingMode
-from evident.extraction import ArtifactMismatchError
+from evident.domain import Category, RawRecommendation, GateResult, MemberOrigin, RunStatus, SnapshotState, ThinkingMode
+from evident.extraction import ArtifactMismatchError, ExtractionOutput
 from evident.pipeline import (
     AddStatus,
     AmbiguousPublishError,
@@ -21,6 +21,7 @@ from evident.pipeline import (
     NoSnapshotInProgressError,
     NothingToPublishError,
     PublishBlockedError,
+    ReplaySourceMissingError,
     SnapshotInProgressError,
     SnapshotStart,
     StaleValidationError,
@@ -474,3 +475,33 @@ class TestChooseAndReject:
 
         assert report.republished and report.snapshot_id == published.id
         assert world.store.get_snapshot(candidate).state == SnapshotState.COMPLETE
+
+
+class TestReplay:
+    """A snapshot rebuilt from another snapshot's stored responses: no model call, a new version."""
+
+    def test_replay_feeds_stored_calls_to_the_replayer(self, world):
+        snapshot(world.deps(), _NEW, CONFIG)
+        source = world.store.latest_snapshot(SnapshotState.COMPLETE).id
+        seen = []
+
+        def replayer(cfg, pdf_path, doi, calls):
+            seen.append((doi, [c.raw_text for c in calls]))
+            return ExtractionOutput(recs=[RawRecommendation(0, "Use X", "Strong For", "High", Category.GRADED)],
+                                    calls=calls, n_pages=1, few_shot=[])
+        runner = FakeRunner()
+        replay_cfg = dataclasses.replace(CONFIG, dedup_threshold=0.5)
+
+        report = snapshot(world.deps(runner=runner, replayer=replayer), _NEW, replay_cfg, replay_from=source)
+
+        assert runner.calls == []
+        assert sorted(doi for doi, _ in seen) == [_A, _B, _C]
+        assert all(texts == ["r"] for _, texts in seen)
+        assert report.snapshot_id != source and report.n_succeeded == 3
+
+    def test_replay_needs_a_source_run_per_member(self, world):
+        snapshot(world.deps(runner=FakeRunner(fail=(_C,))), _NEW, CONFIG)
+        source = world.store.latest_snapshot(SnapshotState.BUILDING).id
+        with pytest.raises(ReplaySourceMissingError, match=_C):
+            snapshot(world.deps(replayer=lambda *a: None), _NEW, dataclasses.replace(CONFIG, dedup_threshold=0.5),
+                     replay_from=source)

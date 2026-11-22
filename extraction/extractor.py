@@ -134,6 +134,45 @@ def chunk_prompt_hashes(
     return [_prompt_sha256(build_prompt(text, strategy, output_format=output_format)) for _, text in spans]
 
 
+def replay_guideline(
+    source: str,
+    raw_texts: list[str],
+    pages_per_chunk: int = 1,
+    dedup_threshold: float = 0.9,
+    dedup_model: SimilarityModel | None = None,
+    dedup_key: DedupKey = DedupKey.WHITESPACE,
+    wrap: WrapMode = WrapMode.LEGACY,
+    grade_axes: GradeAxes | None = None,
+) -> ExtractionResult:
+    """extract_guideline's parse → tag → dedup on stored responses (one per chunk, in order); no LLM call.
+
+    Covers the single-pass path without verification, filters or normalization (v2/v3 configs).
+    """
+    pages = load_pdf_pages(source)
+    spans = _chunk_spans(pages, pages_per_chunk=pages_per_chunk)
+    if len(spans) != len(raw_texts):
+        raise ValueError(f"{len(raw_texts)} stored responses for {len(spans)} chunks")
+
+    all_dfs = []
+    n_rejected = 0
+    for chunk_id, ((start_page, _), raw) in enumerate(zip(spans, raw_texts)):
+        chunk_df = parse_llm_response(raw, wrap=wrap)
+        n_rejected += chunk_df.attrs.get("n_rejected", 0)
+        if not chunk_df.empty:
+            chunk_df["page"] = start_page
+            chunk_df["chunk_id"] = chunk_id
+            all_dfs.append(chunk_df)
+
+    raw_df = (pd.concat(all_dfs, ignore_index=True) if all_dfs
+              else pd.DataFrame(columns=["recommendation", "class", "LOE", "category", "page", "chunk_id"]))
+    final_df = deduplicate_recommendations(raw_df, similarity_threshold=dedup_threshold,
+                                           similarity_model=dedup_model, key=dedup_key, grade_axes=grade_axes)
+    return ExtractionResult(
+        recommendations_df=final_df, n_pages=len(pages), n_pages_with_recs=len(all_dfs),
+        n_raw_recommendations=len(raw_df), n_final_recommendations=len(final_df), n_rejected=n_rejected,
+    )
+
+
 def extract_guideline(
     source: str,
     strategy: PromptStrategy,

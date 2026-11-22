@@ -142,11 +142,12 @@ class World:
             f.write(b"%PDF " + doi.encode())  # distinct bytes: one PDF per DOI
         return path
 
-    def deps(self, runner=None) -> PipelineDeps:
+    def deps(self, runner=None, replayer=None) -> PipelineDeps:
         return PipelineDeps(
             store=self.store, manifest_path=self.manifest, pdf_dir=self.pdf_dir,
             runner=runner or self.runner, probe=self.probe, labelled=labelled,
             similarity_model=FakeEncoder(), code_sha=lambda: "sha1", publish_dir=self.publish_dir,
+            replayer=replayer,
         )
 
 
