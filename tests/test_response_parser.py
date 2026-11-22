@@ -283,6 +283,19 @@ class TestWrappedLines:
         assert self._parse(raw).iloc[0]["recommendation"] == (
             "We recommend early enteral nutrition in critically ill adults")
 
+    def test_recommendation_starting_like_a_preamble_kept(self):
+        # Replay of snapshot 8: SCCM/ASPEN pediatric nutrition rows start with "Based on a single RCT, …"
+        raw = ("Based on a single RCT, we do not recommend the initiation of PN within 24 hours of PICU admission "
+               "| Strong Against | Moderate\n"
+               "Based on expert consensus, we suggest PN supplementation in children who are unable to receive any "
+               "EN | Weak For | Low")
+        assert len(self._parse(raw)) == 2
+
+    def test_wrapped_recommendation_starting_like_a_preamble_kept(self):
+        raw = ("Based on observational studies, we suggest the gastric route be the preferred site\n"
+               "for EN in patients in the PICU | Weak For | Low")
+        assert self._parse(raw).iloc[0]["recommendation"].startswith("Based on observational studies")
+
     def test_empty_and_grade_only_text_rejected_and_counted(self):
         raw = ("(Conditional recommendation, moderate certainty evidence). | Conditional For | Moderate\n"
                "Strong For | Moderate\n"

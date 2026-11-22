@@ -39,7 +39,9 @@ class WrapMode(str, Enum):
 
 
 # Model commentary directly above a record: "**Extracted Recommendations:**", "Based on the provided text, …"
-_PREAMBLE = re.compile(r"^\s*(\*\*.*\*\*:?|based on\b.*|here (is|are)\b.*|note\b.*)$", re.IGNORECASE)
+# Only "the provided text": "Based on a single RCT, we suggest …" is a recommendation
+_PREAMBLE = re.compile(r"^\s*(\*\*.*\*\*:?|based on the (provided|given|above)\b.*|here (is|are)\b.*|note:.*)$",
+                       re.IGNORECASE)
 _BULLET = re.compile(r"^\s*[-*\u2022]\s*")
 # A grade printed in the text: "(conditional recommendation, low certainty)." (opening paren may be on the previous page)
 _TEXT_GRADE_TAIL = re.compile(r"\(?[^()]*\b(?:recommendation|evidence|certainty)\b[^()]*\)\W*$", re.IGNORECASE)
@@ -200,7 +202,8 @@ def _join_wrapped(text: str) -> str:
     pending: list[str] = []
     for line in text.strip().split("\n"):
         stripped = line.strip()
-        if not stripped or _PREAMBLE.match(stripped) or stripped.upper() == NO_RECOMMENDATIONS_SENTINEL:
+        if "|" not in stripped and (not stripped or _PREAMBLE.match(stripped)
+                                    or stripped.upper() == NO_RECOMMENDATIONS_SENTINEL):
             pending = []
             continue
         if "|" not in stripped:
