@@ -355,6 +355,14 @@ class TestStatus:
         world.store._conn.execute("UPDATE extraction_run SET n_rejected = 2 WHERE guideline_id = ?", (gid,))
         assert status(world.deps()).rejected == [(_C, 2)]
 
+    def test_grade_conflicts_counted(self, world):
+        # Audit I3: runs whose dedup kept one of several conflicting grades are named, with the count
+        snapshot(world.deps(), _NEW, CONFIG)
+        gid = world.store.get_guideline(_C).id
+        world.store._conn.execute("""UPDATE recommendation SET grade_conflict = 1 WHERE ordinal = 0 AND run_id IN
+                                     (SELECT id FROM extraction_run WHERE guideline_id = ?)""", (gid,))
+        assert status(world.deps()).grade_conflicts == [(_C, 1)]
+
     def test_low_recall_outlier(self, world):
         # B (ESICM) extracts 9 recs, C (ESICM) 1: below half of the ESICM median 5
         class _Verbose(FakeRunner):

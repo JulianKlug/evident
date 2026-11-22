@@ -1,5 +1,6 @@
 """Tests for evident.store against throwaway SQLite files."""
 
+import dataclasses
 import json
 import sqlite3
 
@@ -88,7 +89,7 @@ class TestMigrations:
         conn = sqlite3.connect(path)
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         assert tables == _TABLES
-        assert conn.execute("SELECT version FROM schema_version").fetchall() == [(7,)]
+        assert conn.execute("SELECT version FROM schema_version").fetchall() == [(8,)]
 
     def test_v1_file_migrates_to_latest_keeping_rows(self, tmp_path, monkeypatch):
         path = str(tmp_path / "db.sqlite")
@@ -442,3 +443,11 @@ def test_finish_run_stores_parser_rejects(store, snapshot):
     run = store.start_run(snap, gids[0], ThinkingMode.OFF, few_shot=[])
     store.finish_run(run, [_REC], [_CALL], n_pages=10, n_rejected=3)
     assert store.runs(snap)[0].n_rejected == 3
+
+
+def test_grade_conflict_round_trips(store, snapshot):
+    # Audit I3: exact copies with conflicting grades stay flagged on the stored row
+    snap, gids = snapshot
+    run = store.start_run(snap, gids[0], ThinkingMode.OFF, few_shot=[])
+    store.finish_run(run, [dataclasses.replace(_REC, grade_conflict=True)], [_CALL], n_pages=10)
+    assert store.recommendations(run)[0].grade_conflict is True

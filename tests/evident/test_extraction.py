@@ -10,11 +10,12 @@ import pytest
 import evident.extraction as ex
 import extraction.extractor as extractor_mod
 import extraction.self_consistency as sc_mod
-from evident.domain import Category, ThinkingMode
+from evident.domain import Category, Certainty, Direction, Strength, ThinkingMode
 from evident.extraction import (
     ArtifactMismatchError,
     Artifacts,
     CodeHashMode,
+    DedupGrades,
     ConsensusMode,
     ExtractionMode,
     ExtractorConfig,
@@ -254,6 +255,35 @@ class TestRun:
         out = ex.run(dataclasses.replace(acp["cfg"], wrap=WrapMode.JOIN), acp["pdf"], _DOI, Models(similarity=None))
 
         assert seen["wrap"] == WrapMode.JOIN and out.n_rejected == 2
+
+    def test_grade_aware_dedup_forwarded_and_conflicts_stored(self, acp, monkeypatch):
+        # Audit I2/I3: v3 dedup reads harmonized grades; a conflict flag reaches the stored recommendation
+        seen = {}
+
+        def fake_extract(source, **kwargs):
+            seen.update(kwargs)
+            df = pd.DataFrame({"recommendation": ["Use X"], "class": ["Strong For"], "LOE": ["High"],
+                               "category": ["graded"], "page": [1], "chunk_id": [0], "grade_conflict": [True]})
+            return extractor_mod.ExtractionResult(df, 1, 1, 1, 1)
+        monkeypatch.setattr(ex, "extract_guideline", fake_extract)
+
+        out = ex.run(dataclasses.replace(acp["cfg"], dedup_grades=DedupGrades.AWARE), acp["pdf"], _DOI,
+                     Models(similarity=None))
+
+        axes = seen["grade_axes"](pd.Series({"recommendation": "We suggest X", "class": "Conditional For",
+                                             "LOE": "Very low", "category": "graded"}))
+        assert axes == (Strength.WEAK, Direction.FOR, Certainty.VERY_LOW)
+        assert out.recs[0].grade_conflict is True
+
+    def test_grade_blind_dedup_by_default(self, acp, monkeypatch):
+        seen = {}
+
+        def fake_extract(source, **kwargs):
+            seen.update(kwargs)
+            return extractor_mod.ExtractionResult(pd.DataFrame(columns=["recommendation"]), 0, 0, 0, 0)
+        monkeypatch.setattr(ex, "extract_guideline", fake_extract)
+        ex.run(acp["cfg"], acp["pdf"], _DOI, Models(similarity=None))
+        assert seen["grade_axes"] is None
 
     def test_zero_shot_skips_examples(self, acp):
         cfg = dataclasses.replace(acp["cfg"], few_shot=FewShotMode.ZERO_SHOT)

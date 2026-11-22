@@ -160,6 +160,10 @@ _MIGRATIONS = [
         # Parsed records rejected as fragments (audit I1)
         "ALTER TABLE extraction_run ADD COLUMN n_rejected INTEGER",
     ]),
+    (8, [
+        # Exact copies with conflicting grades; dedup kept one (audit I3)
+        "ALTER TABLE recommendation ADD COLUMN grade_conflict INTEGER NOT NULL DEFAULT 0",
+    ]),
 ]
 _CODE_SCHEMA_VERSION = _MIGRATIONS[-1][0]
 
@@ -553,12 +557,13 @@ class Store:
 
     def recommendations(self, run_id: int) -> list[RawRecommendation]:
         rows = self._conn.execute(
-            """SELECT ordinal, text, raw_strength, raw_certainty, raw_category, page, chunk_id
+            """SELECT ordinal, text, raw_strength, raw_certainty, raw_category, page, chunk_id, grade_conflict
                FROM recommendation WHERE run_id = ? ORDER BY ordinal""",
             (run_id,),
         ).fetchall()
         return [
-            RawRecommendation(**{**dict(r), "raw_category": Category(r["raw_category"])})
+            RawRecommendation(**{**dict(r), "raw_category": Category(r["raw_category"]),
+                                 "grade_conflict": bool(r["grade_conflict"])})
             for r in rows
         ]
 
@@ -649,10 +654,10 @@ class Store:
     def _insert_recommendations(self, run_id: int, recs: list[RawRecommendation]) -> None:
         self._conn.executemany(
             """INSERT INTO recommendation (run_id, ordinal, text, raw_strength, raw_certainty,
-                                           raw_category, page, chunk_id)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                                           raw_category, page, chunk_id, grade_conflict)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             [(run_id, r.ordinal, r.text, r.raw_strength, r.raw_certainty,
-              Category(r.raw_category).value, r.page, r.chunk_id) for r in recs],
+              Category(r.raw_category).value, r.page, r.chunk_id, int(r.grade_conflict)) for r in recs],
         )
 
     def _insert_calls(self, run_id: int, calls: list[LlmCall]) -> None:

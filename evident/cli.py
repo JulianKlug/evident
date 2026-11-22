@@ -222,6 +222,7 @@ def _status(args, deps) -> int:
     _print_list("slow", [f"{d}: {s / 60:.0f} min" for d, s in r.slow])
     _print_list("outliers", [f"{d}: {why}" for d, why in r.outliers])
     _print_list("parser rejects", [f"{d}: {n} fragments" for d, n in r.rejected])
+    _print_list("grade conflicts", [f"{d}: {n} recommendations" for d, n in r.grade_conflicts])
     _print_list("coverage gaps", r.coverage_gaps)
     _print_list("PDF changed since its run (restore it, rebind-pdf, or add --force)", r.pdf_changed)
     print(f"  editions: current {r.n_current}, superseded {r.n_superseded}")

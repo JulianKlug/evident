@@ -20,7 +20,8 @@ from enum import Enum
 from typing import Optional
 
 from evaluation.grading import GRADE
-from evident.domain import Category, ExtractorVersion, LlmCall, RawRecommendation, ThinkingMode
+from evident.domain import Category, ExtractorVersion, GradingFamily, LlmCall, RawRecommendation, ThinkingMode
+from evident.harmonization import harmonize
 from extraction.datasets import get_few_shot_examples, load_acp_datasets, load_icu_datasets
 from extraction.deduplication import DedupKey
 from extraction.extractor import CallRecord, chunk_prompt_hashes, extract_guideline
@@ -63,6 +64,11 @@ class MlFilterMode(str, Enum):
     ON = "on"
 
 
+class DedupGrades(str, Enum):
+    BLIND = "blind"  # v0–v2: copies merge whatever their grades
+    AWARE = "aware"  # v3: copies merge only when their harmonized grades agree; conflicts flagged
+
+
 class CodeHashMode(str, Enum):
     OFF = "off"  # v0–v2: version id ignores the extraction code
     ON = "on"    # v3+: a parser, dedup or prompt edit gives a new version id
@@ -77,9 +83,11 @@ _ENUM_FIELDS = {
     "dedup_key": DedupKey,
     "code_hash": CodeHashMode,
     "wrap": WrapMode,
+    "dedup_grades": DedupGrades,
 }
 # field → default omitted from the canonical JSON
-_ADDED_FIELD_DEFAULTS = {"dedup_key": DedupKey.WHITESPACE, "code_hash": CodeHashMode.OFF, "wrap": WrapMode.LEGACY}
+_ADDED_FIELD_DEFAULTS = {"dedup_key": DedupKey.WHITESPACE, "code_hash": CodeHashMode.OFF, "wrap": WrapMode.LEGACY,
+                         "dedup_grades": DedupGrades.BLIND}
 _NO_DEFAULT = object()
 _THINK_MODES = {ThinkingMode.OFF: ThinkMode.OFF, ThinkingMode.ON: ThinkMode.ON}
 
@@ -130,6 +138,7 @@ class ExtractorConfig:
     dedup_key: DedupKey = DedupKey.WHITESPACE  # v2: ALPHANUMERIC (single pass only)
     code_hash: CodeHashMode = CodeHashMode.OFF
     wrap: WrapMode = WrapMode.LEGACY  # v3: JOIN (single pass only)
+    dedup_grades: DedupGrades = DedupGrades.BLIND  # v3: AWARE (single pass only)
 
     def __post_init__(self):
         # Fail on an unknown prompt or embedding now, not mid-snapshot
@@ -140,6 +149,8 @@ class ExtractorConfig:
             raise ValueError("dedup_key applies to single-pass extraction only")
         if self.mode == ExtractionMode.SELF_CONSISTENCY and self.wrap != WrapMode.LEGACY:
             raise ValueError("wrap applies to single-pass extraction only")
+        if self.mode == ExtractionMode.SELF_CONSISTENCY and self.dedup_grades != DedupGrades.BLIND:
+            raise ValueError("dedup_grades applies to single-pass extraction only")
 
     def to_json(self) -> str:
         # Fields added after a version was hashed are left out at their default, so its id still matches
@@ -268,7 +279,7 @@ def run(cfg: ExtractorConfig, pdf_path: str, target_doi: str, models: Models) ->
     else:
         result = extract_guideline(
             pdf_path, dedup_threshold=cfg.dedup_threshold, dedup_model=models.similarity, dedup_key=cfg.dedup_key,
-            wrap=cfg.wrap, **common,
+            wrap=cfg.wrap, grade_axes=_grade_axes if cfg.dedup_grades == DedupGrades.AWARE else None, **common,
         )
 
     return ExtractionOutput(
@@ -312,6 +323,16 @@ def _canonical(data: dict) -> str:
     return json.dumps(data, sort_keys=True, separators=(",", ":"), default=lambda e: e.value)
 
 
+def _grade_axes(row) -> tuple:
+    """(strength, direction, certainty) of a parsed row, None where an axis does not map; read by dedup.
+
+    GRADE only: run() is called for GRADE guidelines until scheme-aware extraction (M6.4) passes the family.
+    """
+    grade = harmonize(str(row["class"]), str(row["LOE"]), str(row["recommendation"]),
+                      Category(row.get("category", Category.GRADED.value)), GradingFamily.GRADE)
+    return grade.strength, grade.direction, grade.certainty
+
+
 def _to_rec(ordinal: int, row: dict) -> RawRecommendation:
     return RawRecommendation(
         ordinal=ordinal,
@@ -321,6 +342,7 @@ def _to_rec(ordinal: int, row: dict) -> RawRecommendation:
         raw_category=Category(row.get("category", Category.GRADED.value)),
         page=_optional_int(row.get("page")),
         chunk_id=_optional_int(row.get("chunk_id")),
+        grade_conflict=bool(row.get("grade_conflict", False)),
     )
 
 

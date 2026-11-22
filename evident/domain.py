@@ -191,6 +191,7 @@ class RawRecommendation:
     raw_category: Category
     page: Optional[int] = None  # 1-based; None only for legacy rows
     chunk_id: Optional[int] = None
+    grade_conflict: bool = False  # exact copies disagreed on the grade; dedup kept one (v3)
 
 
 @dataclass(frozen=True)
