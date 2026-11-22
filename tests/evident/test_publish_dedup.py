@@ -103,3 +103,20 @@ def test_dashboard_shows_the_deduplicated_validation(tmp_path):
                  os.path.join(world.publish_dir, "dashboard", "index.html")):
         with open(path) as f:
             assert "0.123" not in f.read(), path
+
+
+def test_published_validation_rescored_without_removals(tmp_path):
+    # Audit I10: with no duplicate removed, publish showed the stored report even when runs changed after it
+    world = _world(tmp_path, stale_f1=0.123)
+    deps = dataclasses.replace(world.deps(), dedup_verdicts_path=_verdicts(world, skip_planted=True))
+    conn = sqlite3.connect(os.path.join(world.root, "db.sqlite"))
+    conn.execute("DELETE FROM recommendation WHERE ordinal = 3")  # no copy left to remove
+    conn.commit()
+    conn.close()
+
+    publish(deps)
+
+    for path in (os.path.join(world.publish_dir, "figures", "captions.md"),
+                 os.path.join(world.publish_dir, "dashboard", "index.html")):
+        with open(path) as f:
+            assert "0.123" not in f.read(), path

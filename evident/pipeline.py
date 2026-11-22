@@ -1095,12 +1095,12 @@ def _live_outputs(deps: PipelineDeps, snap: Snapshot, entries: list[ManifestEntr
     dedup = deduplicate(all_rows, adjudications)
 
     bundle = replace(_bundle(deps, snap, dedup.kept, facts), search_cutoff=_search_cutoff(deps))
-    if dedup.removed:
-        stored = deps.store.latest_validation(snap.id)
+    # Always rescored: runs replaced after validate (add --force) would otherwise publish the stored numbers
+    stored = deps.store.latest_validation(snap.id)
+    if stored and json.loads(stored.report_json).get("candidate"):  # a report without metrics shows as not validated
         report = _rescored_development(deps, _kept_recs_by_doi(deps.store, snap.id, dedup.removed),
                                        deps.similarity_model)
-        bundle = replace(bundle, validation=_summary_of(report, stored.gate, stored.baseline_snapshot_id)
-                         if stored else None)
+        bundle = replace(bundle, validation=_summary_of(report, stored.gate, stored.baseline_snapshot_id))
     return _LiveOutputs(bundle, all_rows, dedup)
 
 

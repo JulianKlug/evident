@@ -175,3 +175,10 @@ class TestSimilarityMetrics:
         assert result.mean_similarity == pytest.approx(0.0)
         assert result.min_similarity == pytest.approx(0.0)
         assert result.max_similarity == pytest.approx(0.0)
+
+
+def test_confusion_matrix_rows_are_actual():
+    # Audit I10: the matrix was transposed against its printed label "rows=actual"
+    from evaluation.metrics import _build_confusion_matrix
+    cm = _build_confusion_matrix(predicted=["Strong"], actual=["Weak"], labels=["Strong", "Weak"])
+    assert cm.loc["Weak", "Strong"] == 1 and cm.loc["Strong", "Weak"] == 0
