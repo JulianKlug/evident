@@ -325,6 +325,7 @@ class HumanCheck:
     agree_ci_low: float
     agree_ci_high: float
     by_stratum: dict[str, dict[str, int]]
+    n_missed_grade_differs: int = 0  # of n_missed: kept apart by the equal-grade rule
 
 
 def load_human_check(sample_path: str, key_path: str) -> list[HumanLabel]:
@@ -344,24 +345,29 @@ def load_human_check(sample_path: str, key_path: str) -> list[HumanLabel]:
 
 def score_human_check(labels: Sequence[HumanLabel], rows: Sequence[HarmonizedRow],
                       removed: dict[tuple[str, int], int]) -> HumanCheck:
-    """Was each pair merged? Reference: the reviewer's "same" and equal grades (a missing axis does not count)."""
+    """Was each pair merged? Reference: the reviewer's "same" alone.
+
+    Grades are not part of the reference (audit I7): a pair the reviewer reads as one recommendation but the
+    equal-grade rule keeps apart is a miss, counted again in n_missed_grade_differs.
+    """
     by_key = {(r.doi, r.ordinal): r for r in rows}
-    agree, false_merge, missed = [], 0, 0
+    agree, false_merge, missed, missed_grade = [], 0, 0, 0
     by_stratum: dict[str, dict[str, int]] = {}
     for h in labels:
         merged = removed.get((h.doi, h.ordinal_a), h.ordinal_a) == removed.get((h.doi, h.ordinal_b), h.ordinal_b)
         compatible = _merge_axes(_axes(by_key[(h.doi, h.ordinal_a)]), _axes(by_key[(h.doi, h.ordinal_b)])) is not None
-        duplicate = h.same and compatible
-        false_merge += merged and not duplicate
-        missed += duplicate and not merged
-        agree.append(merged == duplicate)
+        false_merge += merged and not h.same
+        missed += h.same and not merged
+        missed_grade += h.same and not merged and not compatible
+        agree.append(merged == h.same)
 
         counts = by_stratum.setdefault(h.stratum, {"n": 0, "n_agree": 0})
         counts["n"] += 1
-        counts["n_agree"] += merged == duplicate
+        counts["n_agree"] += merged == h.same
 
     low, high = _clopper_pearson(sum(agree), len(agree))
-    return HumanCheck(len(agree), sum(agree), false_merge, missed, low, high, dict(sorted(by_stratum.items())))
+    return HumanCheck(len(agree), sum(agree), false_merge, missed, low, high, dict(sorted(by_stratum.items())),
+                      missed_grade)
 
 
 def _clopper_pearson(k: int, n: int) -> tuple[float, float]:
