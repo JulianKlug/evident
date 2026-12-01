@@ -26,6 +26,18 @@ Tests: `pytest tests -m "not slow"` → 1235 passed, 8 deselected. None of the b
 | R1–R5 | decided, roadmap updated | `bcf6b83` |
 | Replay tool | added | `52ccea0`; `snapshot --replay-from` |
 
+v3 results vs snapshot 8 (F1 0.939, combined 0.935), scratchpad DB, not published:
+
+| Snapshot | Config | F1 | P | Combined | Rows | Slash grades | Ungraded rows |
+|---|---|---|---|---|---|---|---|
+| 11 replay | `v3_replay` (prompt v0) | 0.929 | — | 0.913 | 1815 | 47 | 49 |
+| 13 GPU | `v3` (prompt v2) | 0.885 | 0.793 | 0.935 | 1839 | 1 | 0 |
+
+Snapshot 13 gate: pass (not proven worse), diff F1 −0.054 [−0.129, 0.000]. Its 6 new false positives
+are all restatements, in 2 guidelines: abstract copies ("ESICM suggests" vs "We suggest", similarity
+< 0.97) in `10.1007/s00134-025-08058-x`, and bullet stems joined onto bullets also extracted bare in
+`10.7326/m22-2056`. Prompt v2 also stops the model from emitting ungraded statements (32 → 0).
+
 ## Summary
 
 No show-stopper in the plumbing. Confirmed data-quality bugs in the published snapshot (I1–I4), a weak
