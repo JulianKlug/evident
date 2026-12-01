@@ -92,15 +92,26 @@ by reason. Unresolved PDFs keep `ExclusionReason.PDF_UNAVAILABLE` only after the
 - `PmcS3Source` key selection (highest version) on a recorded bucket listing; no network in tests.
 - Fetch report summary counts.
 
+### 4.5 Supersession suggestions (decided 2026-12-01, audit R5)
+
+`topic_id` and `supersedes_doi` cannot be set by hand for thousands of guidelines. A script proposes links:
+same society, BioLORD title similarity above a threshold, later first-online year. Columns
+`suggested_supersedes`, `suggested_by`; a human confirms in bulk, as for grading detection (M6.2).
+
 ## 6. Exit
 
 - Every in-scope society has been searched; `candidates.csv` has a human decision on every row for the M6.5
   specialties in progress.
 - For included guidelines: PDF present, or a recorded reason (paywalled after VPN, blocked, not found).
+- Per publisher (decided 2026-12-01, audit R2): every publisher with an included guideline has a working source
+  (open access, TDM API, VPN, society) or a documented exclusion. The fetch summary reports coverage by
+  publisher and society; M7 tests whether missing guidelines differ by year and specialty.
+- Supersession suggestions reviewed for every included guideline.
 - Runbook updated: search, triage, fetch, import.
 
 ## 7. Open decisions
 
 - **Access:** institutional VPN coverage per publisher; whether to request publisher text-and-data-mining API
   keys (Elsevier, Wiley, Springer).
-- **Window:** keep M3's 2016+ first-online rule for all specialties, or set per specialty.
+- ~~**Window:**~~ Decided 2026-12-01 (audit R3): M3's 2016+ first-online rule for all specialties; English only;
+  frame in `docs/roadmap.md` M6.

@@ -139,6 +139,11 @@ Not for publication: tests the method end to end. The paper to publish (M7) cove
 Infrastructure first (M6.0–M6.4), then the specialty rollout (M6.5). Input: the 2026-10-27 society survey
 (389 societies, one guideline each, grading system per society).
 
+**Corpus frame (2026-12-01, audit R3):** English-language guidelines authored or co-led by a listed society,
+published in an indexed journal or on the society's own site, first online 2016 or later. NICE, NCCN and WHO are
+named exceptions, each decided in or out with a reason in M6.0; non-English guidelines (e.g. most AWMF) are
+excluded (`NON_ENGLISH`). The paper claims this frame, not "all guidelines".
+
 ```
 M6.0 Society registry ──▶ M6.2 Grading detection ──┐
                                                    ├──▶ M6.4 Scheme-aware extraction ──▶ M6.5 Specialty rollout
@@ -151,10 +156,21 @@ M6.0, M6.1 and M6.3 can run in parallel.
 | Sub | Spec | Exit |
 |-----|------|------|
 | M6.0 Society registry + gold set | `docs/specs/m6-0-society-registry.md` | `corpus/societies.csv` and a human-verified grading system per society |
-| M6.1 Discovery + PDF fetch | `docs/specs/m6-1-discovery-and-fetch.md` | All guidelines per society searched; every missing PDF has a reason |
+| M6.1 Discovery + PDF fetch | `docs/specs/m6-1-discovery-and-fetch.md` | All guidelines per society searched; every publisher with an included guideline has a working source or a documented exclusion; coverage reported by publisher and society; supersession links suggested, human-confirmed |
 | M6.2 Grading detection | `docs/specs/m6-2-grading-detection.md` | Per-guideline family suggestion meets accuracy threshold on the gold set |
-| M6.3 Harmonization | `docs/specs/m6-3-harmonization.md` | Families covering ≥73% of graded societies mapped, tested, published |
-| M6.4 Scheme-aware extraction | `docs/specs/m6-4-scheme-aware-extraction.md` | Non-GRADE F1 within 0.05 of the GRADE baseline; no GRADE regression |
+| M6.3 Harmonization | `docs/specs/m6-3-harmonization.md` | Families covering ≥73% of graded societies mapped, tested, published; follow-up: expert-opinion flag (below) |
+| M6.4 Scheme-aware extraction | `docs/specs/m6-4-scheme-aware-extraction.md` | Non-GRADE F1 within 0.05 of the GRADE baseline on the sealed validation set (below); no GRADE regression |
+
+**Expert opinion (2026-12-01, audit R1):** GRADE drops expert-opinion statements as ungraded; ESC C, ACC/AHA
+C-EO, Oxford 5, SIGN 4 and similar count them as very low certainty, so "% high/moderate" is not comparable
+across systems. M7 stays graded-only (as Fanaroff) and states this as a limitation. M6.3 follow-up: an
+`expert_opinion` flag per crosswalk code and an analysis variant that drops flagged rows from every denominator,
+published as a sensitivity table. Built when the first non-GRADE guideline is extracted.
+
+**Validation set (2026-12-01, audit R4; reverses design Decision 3):** after the M6 corpus is fixed, sample
+~30 guidelines at random, stratified by grading family, capped at ~350 recommendations in total to bound
+labelling. Sealed until the extractor version for M7 is frozen; 20% double-annotated, agreement reported.
+Replaces the per-family labels of M6.4 §5 as the accuracy claim; existing labels stay for development.
 
 ### M6.5 — Specialty rollout
 Order by label availability and scheme difficulty:
@@ -182,12 +198,16 @@ Per specialty:
 5. Run a snapshot, then validate on whatever labels exist.
 6. Mark specialties without labels "accuracy unvalidated".
 
-Revisit the validation decision at 6a, as logged: the ceiling is ICU accuracy resting on 17 recs.
+Validation: the sealed set above (decided 2026-12-01); specialties not yet covered by it stay "accuracy unvalidated".
 
 **Exit (per specialty):** mapping tested, snapshot published, and validation reported or flagged.
 
 ## M7 — Paper (all specialties, for publication)
-- Evidence quality across medicine, surgery included; comparison with Fanaroff 2008–2018 cardiology.
+- Evidence quality across medicine, surgery included, within the M6 corpus frame; comparison with Fanaroff 2008–2018 cardiology.
+- Graded recommendations only; expert-opinion sensitivity table (M6.3 follow-up); limitation: GRADE and
+  non-GRADE systems treat expert opinion differently.
+- Accuracy from the sealed validation set; PDF coverage by publisher and society, with a check that missing
+  guidelines do not differ by year or specialty.
 - Discordance map: strong recommendations on low certainty, by specialty.
 - The living dashboard is cited as the maintained resource.
 
@@ -198,7 +218,7 @@ Revisit the validation decision at 6a, as logged: the ceiling is ICU accuracy re
 |------|--------|------------|
 | Thin ICU validation (17 recs) | weak accuracy claim | ACP labels; flag SCCM; revisit at M6 |
 | Snapshot runtime > 3 nights | slow upgrades | thinking off; table-first; timing in `status` |
-| Paywalled PDFs | corpus gaps | T11 + VPN; fetch report lists gaps; exclusions reported |
+| Paywalled PDFs | corpus gaps, biased by publisher | T11 + VPN; TDM keys; per-publisher exit criterion (M6.1); coverage by publisher reported |
 | Layout variance across a decade | missed recommendations | low-recall outlier flag; table-first + LLM fallback |
 | Model re-pull changes weights | silent drift | digest check (`ModelDigestMismatch`) |
 | Harmonization disputes (ACP insufficient, best practice) | reviewer pushback | raw grade stored; mapping table published |
@@ -206,4 +226,4 @@ Revisit the validation decision at 6a, as logged: the ceiling is ICU accuracy re
 ## Open questions
 - ~~ACP coding of "insufficient evidence" and best-practice statements~~ Resolved 2026-10-13: neither is graded. Every statement without a direction ("no suggestion for or against", "unable to issue a recommendation") counts as no recommendation.
 - Dashboard access: local only or LAN (decide at T8).
-- Supersession matching beyond a manual `topic_id` (deferred).
+- ~~Supersession matching beyond a manual `topic_id`~~ Decided 2026-12-01: M6.1 suggests links (same society, title similarity, later year), a human confirms.

@@ -143,3 +143,6 @@ methods text: `docs/methods_grading_harmonisation.md`.
   at tag `paper1-freeze` (`docs/paper1/README.md`), never migrated.
 - Not done here: census regexes (M6.2), `consensus_level` extraction (M6.4), per-decision sensitivity analyses
   (e.g. D1 or D2 alone; M7).
+- Follow-up (decided 2026-12-01, audit R1): `expert_opinion` flag per crosswalk code (ESC C, ACC/AHA C-EO,
+  Oxford 5, SIGN 4, good-practice statements, …) and an analysis variant that drops flagged rows from every
+  denominator, published as a sensitivity table. Built with the first non-GRADE guideline.

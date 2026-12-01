@@ -42,6 +42,8 @@ known table layouts, labels for the two largest new families, ExtractorVersion c
 
 ## 5. Labels
 
+- Superseded 2026-12-01 (audit R4): the accuracy claim comes from the sealed, family-stratified validation set
+  (~30 guidelines, ≤ ~350 recommendations; `docs/roadmap.md` M6). Development labels below may still be added.
 - Label at least 3 guidelines each for the two largest new families after GRADE (expected: ESC/ACC-AHA, Oxford),
   using the existing label format and `validation.py`.
 - Each specialty in M6.5 without labels stays "accuracy unvalidated" (roadmap rule).
