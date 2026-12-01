@@ -188,3 +188,32 @@ class TestExactDedupGradeConflict:
         df = _make_df(["Use drug X.", "Use drug X."], classes=["Weak For", "Strong For"])
         out = deduplicate_recommendations(df)
         assert "grade_conflict" not in out.columns and out.iloc[0]["class"] == "Weak For"
+
+
+class TestContainedCopies:
+    """Replay of snapshot 8 with v3: a truncated copy with a misgraded certainty survived grade-aware dedup."""
+
+    _FULL = ("ACP suggests combination therapy with cognitive behavioral therapy and a second-generation "
+             "antidepressant as initial treatment in patients in the acute phase of moderate to severe major "
+             "depressive disorder")
+
+    def test_truncated_copy_merges_despite_grade_conflict(self):
+        df = _make_df([self._FULL, self._FULL[:-len(" disorder")]],
+                      classes=["Conditional For"] * 2, loes=["Low", "Moderate"])
+        df["page"] = [1, 6]
+        out = deduplicate_recommendations(df, key=DedupKey.ALPHANUMERIC, grade_axes=_axes)
+        assert len(out) == 1
+        row = out.iloc[0]
+        assert (row["LOE"], row["page"], bool(row["grade_conflict"])) == ("Low", 1, True)
+
+    def test_opposite_recommendations_stay_apart(self):
+        df = _make_df(["We recommend avoiding hypoxaemia in adults with ROSC after cardiac arrest in any setting",
+                       "We suggest avoiding hyperoxaemia in adults with ROSC after cardiac arrest"],
+                      classes=["Strong For", "Weak For"], loes=["Very Low", "Low"])
+        assert len(deduplicate_recommendations(df, key=DedupKey.ALPHANUMERIC, grade_axes=_axes)) == 2
+
+    def test_short_contained_text_not_merged(self):
+        # "Use drug X" is inside many recommendations; only long copies count as restatements
+        df = _make_df(["Use drug X", "Use drug X in adults with septic shock after fluids"],
+                      classes=["Strong For", "Weak For"], loes=["High", "Low"])
+        assert len(deduplicate_recommendations(df, key=DedupKey.ALPHANUMERIC, grade_axes=_axes)) == 2

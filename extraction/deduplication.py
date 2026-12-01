@@ -27,6 +27,7 @@ _NON_ALPHANUMERIC = re.compile(r"[^0-9a-z]")
 # Injected by the caller, which owns harmonization; None keeps the legacy, grade-blind dedup.
 GradeAxes = Callable[[pd.Series], tuple]
 _STRENGTH, _CERTAINTY = 0, 2
+_MIN_CONTAINED_CHARS = 40  # letters and digits; shorter texts sit inside many different recommendations
 
 
 def deduplicate_recommendations(
@@ -86,6 +87,11 @@ def deduplicate_recommendations(
 
     df = df.loc[keep_indices].drop(columns=["_norm"]).reset_index(drop=True)
 
+    # Pass 1b (grade-aware only): a copy whose text lies inside another's is a restatement, e.g. cut off at a
+    # page break; it merges even when its grade conflicts, under the exact-copy rule
+    if grade_axes is not None and len(df) > 1:
+        df = _merge_contained(df, grade_axes)
+
     # Pass 2: Semantic dedup (optional)
     if similarity_model is not None and len(df) > 1:
         df = _semantic_dedup(df, similarity_threshold, similarity_model, grade_axes)
@@ -114,6 +120,41 @@ def _pick_graded_copy(group: pd.DataFrame, grade_axes: GradeAxes) -> tuple:
 
     page = (lambda i: group.loc[i, "page"]) if "page" in group.columns else (lambda i: 0)
     return min(group.index, key=lambda i: (not complete(i), page(i), i)), True
+
+
+def _merge_contained(df: pd.DataFrame, grade_axes: GradeAxes) -> pd.DataFrame:
+    """Group rows whose letters-and-digits text contains another's (≥ _MIN_CONTAINED_CHARS); keep one per group."""
+    keys = [_alphanumeric_key(str(t)) for t in df["recommendation"]]
+    parent = list(range(len(df)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i in range(len(df)):
+        for j in range(i + 1, len(df)):
+            short, long_ = sorted((keys[i], keys[j]), key=len)
+            if len(short) >= _MIN_CONTAINED_CHARS and short in long_:
+                parent[find(j)] = find(i)
+
+    groups: dict[int, list[int]] = {}
+    for i in range(len(df)):
+        groups.setdefault(find(i), []).append(i)
+
+    keep = []
+    for members in groups.values():
+        if len(members) == 1:
+            keep.append(members[0])
+            continue
+        group = df.iloc[members]
+        kept_idx, conflict = _pick_graded_copy(group, grade_axes)
+        df.loc[kept_idx, "grade_conflict"] = bool(conflict or group["grade_conflict"].any())
+        if "page" in df.columns:
+            df.loc[kept_idx, "page"] = group["page"].min()
+        keep.append(kept_idx)
+    return df.loc[sorted(keep)].reset_index(drop=True)
 
 
 def _compatible(x: tuple, y: tuple) -> bool:
