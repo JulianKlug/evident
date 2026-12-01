@@ -38,6 +38,11 @@ are all restatements, in 2 guidelines: abstract copies ("ESICM suggests" vs "We 
 < 0.97) in `10.1007/s00134-025-08058-x`, and bullet stems joined onto bullets also extracted bare in
 `10.7326/m22-2056`. Prompt v2 also stops the model from emitting ungraded statements (32 → 0).
 
+Decision (2026-12-01): next version is `v3_replay` (prompt v0). Built on the live DB as snapshot 9,
+replayed from snapshot 8; backup `artifacts/backups/evident-2026-12-01-1227.sqlite`.
+Gate vs 8: pass (not proven worse), F1 0.929 (P 0.868), combined 0.913, diff F1 −0.009 [−0.030, 0.000].
+Not published.
+
 ## Summary
 
 No show-stopper in the plumbing. Confirmed data-quality bugs in the published snapshot (I1–I4), a weak
