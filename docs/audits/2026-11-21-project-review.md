@@ -9,6 +9,23 @@ Status column: **verified** = re-checked against the code or `out/evident.sqlite
 
 Tests: `pytest tests -m "not slow"` → 1235 passed, 8 deselected. None of the bugs below is covered.
 
+## Status (2026-12-01, branch `audit-fixes`)
+
+| Item | Status | Commit / note |
+|---|---|---|
+| I1 parser fragments | fixed (v3 `wrap: join`) | `5dfd60f`, `0125db1`; replay: 17 short-text rows → 0 |
+| I2 semantic dedup | fixed (v3 `dedup_grades: aware`) | `a48af26`; trade-off accepted: 6 misgraded restatements survive |
+| I3 grade by length | fixed, conflicts flagged | `a48af26`; rule: complete grade, then earliest page |
+| I4 template echo | fixed (prompt v2 + parser blanks echoes) | `7d1f50f` |
+| I5 weak gate | fixed (fail if a guideline loses >2 TPs) | `deadda5` |
+| I6 gate overwritten | fixed; live DB re-validated (pass vs 5) | `4c238a4`; backup `artifacts/backups/evident-2026-12-01-0907.sqlite` |
+| I7 circular human check | scoring fixed; 30-pair sample drawn | `ac79eea`; labels pending: `corpus/dedup/audit/human_final_sample.csv` |
+| I8 version hash | fixed (v3 `code_hash: on`) | `e400008` |
+| I9 draft wording | edited locally | `docs/paper1/draft.md.j2` is gitignored; gate/report row mismatch disclosed, not changed |
+| I10 minor | partly fixed | `21ed12f`, `4c238a4`; sentinel fixed in join mode only; match margin and trend cells left (no current impact) |
+| R1–R5 | decided, roadmap updated | `bcf6b83` |
+| Replay tool | added | `52ccea0`; `snapshot --replay-from` |
+
 ## Summary
 
 No show-stopper in the plumbing. Confirmed data-quality bugs in the published snapshot (I1–I4), a weak
