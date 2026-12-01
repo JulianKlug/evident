@@ -41,7 +41,8 @@ are all restatements, in 2 guidelines: abstract copies ("ESICM suggests" vs "We 
 Decision (2026-12-01): next version is `v3_replay` (prompt v0). Built on the live DB as snapshot 9,
 replayed from snapshot 8; backup `artifacts/backups/evident-2026-12-01-1227.sqlite`.
 Gate vs 8: pass (not proven worse), F1 0.929 (P 0.868), combined 0.913, diff F1 −0.009 [−0.030, 0.000].
-Not published.
+Published 2026-12-01 after judging 256 new candidate pairs (47 duplicates): release `19ea1035c9fa`,
+144 duplicates removed; `status --published --check` clean (22 recommendations without a theme, warning).
 
 ## Summary
 
