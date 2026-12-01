@@ -2,7 +2,7 @@
 
     judges/live-qwen38-64k.csv ─┐
     judges/live-gemma3-27b.csv ─┴─▶ consensus (split pair → distinct: in doubt, keep both copies)
-                                      ├─▶ judges/disagreements.csv   (the split pairs, for audit)
+                                      ├─▶ judges/live-disagreements.csv   (the split pairs, for audit)
                                       ▼
                        corpus/dedup/live_verdicts.csv  (merged: existing verdicts are kept, never dropped)
 
@@ -37,7 +37,8 @@ from evident.dedup import (  # noqa: E402
 
 _OUT = "corpus/dedup/live_verdicts.csv"
 _FROZEN = "corpus/dedup/paper1_verdicts.csv"
-_DISAGREEMENTS = "corpus/dedup/judges/disagreements.csv"
+_DISAGREEMENTS = "corpus/dedup/judges/live-disagreements.csv"
+_FROZEN_DISAGREEMENTS = "corpus/dedup/judges/disagreements.csv"  # M4's split pairs, read by the human-check sample
 _EXIT_MISMATCH = 1
 
 
@@ -50,6 +51,9 @@ def main() -> int:
     args = parser.parse_args()
     if os.path.abspath(args.out) == os.path.abspath(_FROZEN):
         print(f"{_FROZEN} is the frozen M4 file; write the live ledger instead", file=sys.stderr)
+        return _EXIT_MISMATCH
+    if os.path.abspath(args.disagreements) == os.path.abspath(_FROZEN_DISAGREEMENTS):
+        print(f"{_FROZEN_DISAGREEMENTS} holds the M4 split pairs; write another file", file=sys.stderr)
         return _EXIT_MISMATCH
 
     first, second = load_adjudications(args.first), load_adjudications(args.second)

@@ -49,3 +49,22 @@ def test_refuses_the_frozen_m4_file(tmp_path, monkeypatch):
 
     assert _run(monkeypatch, "--first", first, "--second", second, "--out", "corpus/dedup/paper1_verdicts.csv",
                 "--disagreements", str(tmp_path / "split.csv")) == 1
+
+
+def test_default_disagreements_leave_the_m4_file(tmp_path, monkeypatch):
+    # Live runs once overwrote the paper's judges/disagreements.csv through the default
+    (tmp_path / "corpus/dedup/judges").mkdir(parents=True)
+    monkeypatch.chdir(tmp_path)
+    first, second = _judge(tmp_path / "q.csv", "q", Verdict.DUPLICATE), _judge(tmp_path / "g.csv", "g", Verdict.DISTINCT)
+
+    assert _run(monkeypatch, "--first", first, "--second", second, "--out", str(tmp_path / "live.csv")) == 0
+
+    assert not (tmp_path / "corpus/dedup/judges/disagreements.csv").exists()
+    assert (tmp_path / "corpus/dedup/judges/live-disagreements.csv").exists()
+
+
+def test_refuses_the_frozen_m4_disagreements(tmp_path, monkeypatch):
+    first, second = _judge(tmp_path / "q.csv", "q", Verdict.DUPLICATE), _judge(tmp_path / "g.csv", "g", Verdict.DUPLICATE)
+
+    assert _run(monkeypatch, "--first", first, "--second", second, "--out", str(tmp_path / "live.csv"),
+                "--disagreements", "corpus/dedup/judges/disagreements.csv") == 1
