@@ -2,6 +2,8 @@
 
 import csv
 
+import pytest
+
 import scripts.paper1_dedup_human_sample as sample_script
 
 _LEDGER_HEADER = ["doi", "ordinal_a", "ordinal_b", "biolord", "lexical", "verdict", "reason", "model", "model_digest",
@@ -46,3 +48,37 @@ def test_merge_through_a_chain_counts_as_merged(tmp_path):
     _ledger(ledger, [("d", 0, 2, "duplicate")])
     _duplicates(dups, [("d", 0, 1), ("d", 1, 2)])
     assert [p["ordinal_b"] for p in sample_script.final_strata(str(ledger), str(dups))[sample_script.MERGED]] == ["2"]
+
+
+def _labelled(sample, key, rows):
+    with open(sample, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["id", "doi", "text_a", "text_b", "label", "note"])
+        for i, (_, label, _) in enumerate(rows, start=1):
+            w.writerow([i, "d", "a", "b", label, ""])
+    with open(key, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["id", "stratum", "doi", "ordinal_a", "ordinal_b", "verdict"])
+        for i, (stratum, _, verdict) in enumerate(rows, start=1):
+            w.writerow([i, stratum, "d", 0, 1, verdict])
+
+
+def test_score_counts_disagreements_per_stratum(tmp_path):
+    # "same" = duplicate, "different" = distinct; pair 2 is a wrong merge
+    sample, key = tmp_path / "sample.csv", tmp_path / "key.csv"
+    _labelled(sample, key, [(sample_script.MERGED, "same", "duplicate"),
+                            (sample_script.MERGED, "Different", "duplicate"),
+                            (sample_script.JUDGED_DISTINCT, "different", "distinct")])
+
+    assert sample_script.stratum_errors(str(sample), str(key)) == {
+        sample_script.MERGED: [0, 1],
+        sample_script.JUDGED_DISTINCT: [0],
+    }
+
+
+def test_score_rejects_unlabelled_pairs(tmp_path):
+    sample, key = tmp_path / "sample.csv", tmp_path / "key.csv"
+    _labelled(sample, key, [(sample_script.MERGED, "", "duplicate")])
+
+    with pytest.raises(ValueError, match="ids 1"):
+        sample_script.stratum_errors(str(sample), str(key))

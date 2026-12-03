@@ -19,7 +19,7 @@ Tests: `pytest tests -m "not slow"` → 1235 passed, 8 deselected. None of the b
 | I4 template echo | fixed (prompt v2 + parser blanks echoes) | `7d1f50f` |
 | I5 weak gate | fixed (fail if a guideline loses >2 TPs) | `deadda5` |
 | I6 gate overwritten | fixed; live DB re-validated (pass vs 5) | `4c238a4`; backup `artifacts/backups/evident-2026-12-01-0907.sqlite` |
-| I7 circular human check | scoring fixed; 30-pair sample drawn | `ac79eea`; labels pending: `corpus/dedup/audit/human_final_sample.csv` |
+| I7 circular human check | fixed; 30 pairs labelled: 2/30 disagree (95% CI 0.8–22.1%) | `ac79eea`, `10ec036`; `score-final`; see I7 result |
 | I8 version hash | fixed (v3 `code_hash: on`) | `e400008` |
 | I9 draft wording | edited locally | `docs/paper1/draft.md.j2` is gitignored; gate/report row mismatch disclosed, not changed |
 | I10 minor | partly fixed | `21ed12f`, `4c238a4`; sentinel fixed in join mode only; match margin and trend cells left (no current impact) |
@@ -129,6 +129,20 @@ Simulated: nothing extracted for the 3 largest guidelines → PASS.
 **Fix**
 - Fresh sample under the final rule, stratified by merged / not merged, labelled blind.
 - Score against the reviewer's "same" alone; report grade agreement separately.
+
+**Result (2026-12-03, `score-final`)**
+
+| Stratum | Disagree |
+|---|---|
+| judged distinct | 0/10 |
+| judged duplicate, grades differ, kept | 0/10 |
+| merged | 2/10 |
+
+- #28: wrong merge. "Give vitamin K after VKA-associated ICH" vs "urgently reverse VKA in ICH".
+- #12: both texts are fragments of one platelet-threshold sentence; an extraction error, not a dedup one.
+- New finding: fragments persist (#4, #12 noted by the reviewer as partial recommendations).
+- Labelling rule: same meaning with one copy more detailed counts as "same".
+- Most pairs were easy, but an LLM labeller would make the check circular again; the human label stays.
 
 ### I8. Version hash covers neither code nor prompt text — verified (code)
 `evident/extraction.py:173` hashes config and artifacts; `prompt_version` is a label. Snapshot 8 mixes

@@ -22,6 +22,7 @@ Usage:
     python scripts/paper1_dedup_human_sample.py draw  [--duplicates out/paper_drafts/paper1_v2/duplicates.csv]
     python scripts/paper1_dedup_human_sample.py score
     python scripts/paper1_dedup_human_sample.py draw-final [--duplicates …] [--n-per-stratum 10]
+    python scripts/paper1_dedup_human_sample.py score-final
 """
 
 from __future__ import annotations
@@ -64,7 +65,7 @@ _TRUE = "True"  # duplicates.csv same_grade cell
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["draw", "score", "draw-final"])
+    parser.add_argument("command", choices=["draw", "score", "draw-final", "score-final"])
     parser.add_argument("--duplicates", default=_DUPLICATES)
     parser.add_argument("--n-per-stratum", type=int, default=_N_PER_STRATUM)
     args = parser.parse_args()
@@ -74,7 +75,10 @@ def main() -> None:
     if args.command == "draw-final":
         _draw_final(args.duplicates, args.n_per_stratum)
         return
-    _score()
+    if args.command == "score-final":
+        _score(_FINAL_SAMPLE, _FINAL_KEY)
+        return
+    _score(_SAMPLE, _KEY)
 
 
 def final_strata(ledger_path: str, duplicates_path: str) -> dict[str, list[dict]]:
@@ -151,16 +155,25 @@ def _draw(duplicates_path: str) -> None:
     print(f"{len(items)} pairs → {_SAMPLE} (label each '{_SAME}' or '{_DIFFERENT}'); key → {_KEY}")
 
 
-def _score() -> None:
-    labels = {r["id"]: r["label"].strip().lower() for r in _read(_SAMPLE)}
+def stratum_errors(sample_path: str, key_path: str) -> dict[str, list[int]]:
+    """Per stratum, 1 per pair whose reviewer label disagrees with the judges' verdict, else 0."""
+    labels = {r["id"]: r["label"].strip().lower() for r in _read(sample_path)}
     missing = [i for i, label in labels.items() if label not in (_SAME, _DIFFERENT)]
     if missing:
-        sys.exit(f"unlabelled or invalid: ids {', '.join(missing)} (use '{_SAME}' or '{_DIFFERENT}')")
+        raise ValueError(f"unlabelled or invalid: ids {', '.join(missing)} (use '{_SAME}' or '{_DIFFERENT}')")
 
     errors_by_stratum: dict[str, list[int]] = {}
-    for r in _read(_KEY):
+    for r in _read(key_path):
         human = Verdict.DUPLICATE.value if labels[r["id"]] == _SAME else Verdict.DISTINCT.value
         errors_by_stratum.setdefault(r["stratum"], []).append(int(human != r["verdict"]))
+    return errors_by_stratum
+
+
+def _score(sample_path: str, key_path: str) -> None:
+    try:
+        errors_by_stratum = stratum_errors(sample_path, key_path)
+    except ValueError as e:
+        sys.exit(str(e))
 
     for stratum, errors in sorted(errors_by_stratum.items()):
         print(f"{stratum}: {sum(errors)}/{len(errors)} errors")
