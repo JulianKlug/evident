@@ -38,7 +38,7 @@
 - **Context:** `scripts/fetch_pdfs.py` (reports `blocked`), `scripts/import_pdfs.py` (`missing --open`, `import`) make the manual path one click per paper meanwhile.
 - **Depends on:** nothing; needed before M6.
 
-## v3: ungraded statements pass
+## Ungraded statements pass (was "v3"; not a gate since 2026-12-01, audit R1: M7 is graded-only)
 - **What:** a second extraction pass for best-practice and no-recommendation statements (own prompt, ungraded few-shot), merged into v2's graded pass: graded rows always kept, ungraded rows dropped if they duplicate a graded row or carry a grade.
 - **Why:** v2 extracts 16 of 160 ungraded statements (spot check); the published ungraded share is 5.7% vs 42.4% true. The M4 draft is graded-only meanwhile (design Decision 9).
 - **Validation:** held out, not in-sample: tune on 5 spot-check guidelines, score on the other 5, or hand-label new ones. Check that the graded rows stay identical to v2 on the 12 labelled guidelines.

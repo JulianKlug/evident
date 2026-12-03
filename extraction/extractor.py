@@ -12,8 +12,8 @@ import pandas as pd
 from extraction.pdf_loader import load_pdf_pages, PDFPage
 from extraction.prompts import PromptStrategy, build_prompt
 from extraction.llm_client import OllamaClient, LLMResponse, ThinkMode
-from extraction.response_parser import parse_llm_response, parse_json_response
-from extraction.deduplication import DedupKey, deduplicate_recommendations
+from extraction.response_parser import WrapMode, parse_llm_response, parse_json_response
+from extraction.deduplication import DedupKey, GradeAxes, deduplicate_recommendations
 
 if TYPE_CHECKING:
     from similarity_evaluation.similarity_models import SimilarityModel
@@ -71,6 +71,7 @@ class ExtractionResult:
     per_page_responses: list[LLMResponse] = field(default_factory=list)
     vision_pages: list = field(default_factory=list)  # pages processed by vision
     call_records: list[CallRecord] = field(default_factory=list)
+    n_rejected: int = 0  # parsed records rejected as fragments (WrapMode.JOIN only)
 
 
 def _chunk_spans(
@@ -133,6 +134,45 @@ def chunk_prompt_hashes(
     return [_prompt_sha256(build_prompt(text, strategy, output_format=output_format)) for _, text in spans]
 
 
+def replay_guideline(
+    source: str,
+    raw_texts: list[str],
+    pages_per_chunk: int = 1,
+    dedup_threshold: float = 0.9,
+    dedup_model: SimilarityModel | None = None,
+    dedup_key: DedupKey = DedupKey.WHITESPACE,
+    wrap: WrapMode = WrapMode.LEGACY,
+    grade_axes: GradeAxes | None = None,
+) -> ExtractionResult:
+    """extract_guideline's parse → tag → dedup on stored responses (one per chunk, in order); no LLM call.
+
+    Covers the single-pass path without verification, filters or normalization (v2/v3 configs).
+    """
+    pages = load_pdf_pages(source)
+    spans = _chunk_spans(pages, pages_per_chunk=pages_per_chunk)
+    if len(spans) != len(raw_texts):
+        raise ValueError(f"{len(raw_texts)} stored responses for {len(spans)} chunks")
+
+    all_dfs = []
+    n_rejected = 0
+    for chunk_id, ((start_page, _), raw) in enumerate(zip(spans, raw_texts)):
+        chunk_df = parse_llm_response(raw, wrap=wrap)
+        n_rejected += chunk_df.attrs.get("n_rejected", 0)
+        if not chunk_df.empty:
+            chunk_df["page"] = start_page
+            chunk_df["chunk_id"] = chunk_id
+            all_dfs.append(chunk_df)
+
+    raw_df = (pd.concat(all_dfs, ignore_index=True) if all_dfs
+              else pd.DataFrame(columns=["recommendation", "class", "LOE", "category", "page", "chunk_id"]))
+    final_df = deduplicate_recommendations(raw_df, similarity_threshold=dedup_threshold,
+                                           similarity_model=dedup_model, key=dedup_key, grade_axes=grade_axes)
+    return ExtractionResult(
+        recommendations_df=final_df, n_pages=len(pages), n_pages_with_recs=len(all_dfs),
+        n_raw_recommendations=len(raw_df), n_final_recommendations=len(final_df), n_rejected=n_rejected,
+    )
+
+
 def extract_guideline(
     source: str,
     strategy: PromptStrategy,
@@ -157,6 +197,8 @@ def extract_guideline(
     seed: int | None = None,
     think: ThinkMode = ThinkMode.DEFAULT,
     dedup_key: DedupKey = DedupKey.WHITESPACE,
+    wrap: WrapMode = WrapMode.LEGACY,
+    grade_axes: GradeAxes | None = None,
 ) -> ExtractionResult:
     """Extract recommendations from a guideline PDF.
 
@@ -185,6 +227,8 @@ def extract_guideline(
         seed: Sampling seed, forwarded to the client only when set.
         think: Thinking switch, forwarded to the client only when not DEFAULT.
         dedup_key: How exact dedup matches rows (DedupKey.WHITESPACE = legacy).
+        wrap: How the parser treats lines without pipes (WrapMode.LEGACY drops them).
+        grade_axes: Grade reader for grade-aware dedup (None = legacy, grade-blind).
 
     Returns:
         ExtractionResult with deduplicated recommendations and metadata.
@@ -205,6 +249,7 @@ def extract_guideline(
     seed_kwargs = {} if seed is None else {"seed": seed}
     call_kwargs = {**seed_kwargs, **_think_kwargs(think)}
     n_chunks_with_recs = 0
+    n_rejected = 0
 
     # Only set explicit num_ctx when multi-page chunks need more context
     ctx_override = None
@@ -224,7 +269,8 @@ def extract_guideline(
         if output_format == "json":
             chunk_df = parse_json_response(response.raw_text)
         else:
-            chunk_df = parse_llm_response(response.raw_text, has_thinking=client.has_thinking)
+            chunk_df = parse_llm_response(response.raw_text, has_thinking=client.has_thinking, wrap=wrap)
+            n_rejected += chunk_df.attrs.get("n_rejected", 0)
 
         if not chunk_df.empty:
             # Provenance: chunk's start page and index
@@ -246,6 +292,7 @@ def extract_guideline(
         similarity_threshold=dedup_threshold,
         similarity_model=dedup_model,
         key=dedup_key,
+        grade_axes=grade_axes,
     )
 
     # Post-extraction verification
@@ -298,4 +345,5 @@ def extract_guideline(
         n_final_recommendations=len(final_df),
         per_page_responses=responses,
         call_records=call_records,
+        n_rejected=n_rejected,
     )

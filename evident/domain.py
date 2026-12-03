@@ -130,6 +130,7 @@ class ExtractorVersion:
     classifier_sha256: Optional[str] = None
     embedding_revision: Optional[str] = None
     created_at: Optional[str] = None
+    code_sha256: Optional[str] = None  # extraction sources (code_hash on); None for v0–v2
 
 
 @dataclass(frozen=True)
@@ -161,6 +162,7 @@ class ExtractionRun:
     error: Optional[str] = None
     code_sha: Optional[str] = None  # git HEAD at run time; not part of the version
     pdf_sha256: Optional[str] = None  # bytes of the PDF the run read; None for runs before migration 4
+    n_rejected: Optional[int] = None  # parser fragments rejected (v3); None before migration 7
 
 
 @dataclass(frozen=True)
@@ -189,6 +191,7 @@ class RawRecommendation:
     raw_category: Category
     page: Optional[int] = None  # 1-based; None only for legacy rows
     chunk_id: Optional[int] = None
+    grade_conflict: bool = False  # exact copies disagreed on the grade; dedup kept one (v3)
 
 
 @dataclass(frozen=True)

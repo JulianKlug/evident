@@ -49,7 +49,7 @@ sqlite3 out/evident.sqlite ".backup artifacts/backups/evident-$(date +%F-%H%M).s
    uv run python scripts/paper1_dedup_consensus.py --first corpus/dedup/judges/live-qwen38-64k-latest.csv --second corpus/dedup/judges/live-gemma3-27b.csv --out corpus/dedup/live_verdicts.csv
    uv run python -m evident publish --snapshot 8
    ```
-   Duplicate only when both judges agree; a split pair stays distinct; copies with different mapped grades never merge. Read `corpus/dedup/judges/disagreements.csv`. `add --no-publish` stages the run without publishing.
+   Duplicate only when both judges agree; a split pair stays distinct; copies with different mapped grades never merge. Read `corpus/dedup/judges/live-disagreements.csv`. `add --no-publish` stages the run without publishing.
 6. **Themes (optional).** `uv run python scripts/assign_themes.py` assigns the new current statements in `corpus/themes/assignments.csv`, then `uv run python -m evident publish --snapshot 8`. Otherwise they show as **Not yet assigned** in the exploratory theme figure; `status --check` reports the count.
 7. **Check.** `uv run python -m evident status --published --check` must end `check: clean` (exit 0). Blockers: coverage gaps, changed or missing PDFs, candidate/manifest mismatch, artefact drift, missing search window, unresolved pairs, outputs older than the active runs, inputs changed since the release. Slow runs, low-recall outliers and unassigned themes are warnings for review.
 8. **Verify** `out/dashboard/index.html` (served locally: `python -m http.server -d out/dashboard`): the guideline is listed, the counts moved as expected, the provenance line shows snapshot, version, search cutoff and edition rule. Public hosting needs a separate decision (`TODOS.md`).

@@ -32,8 +32,8 @@ def calls(monkeypatch, tmp_path):
     seen = []
 
     def record(name, result):
-        def fake(deps, *args):
-            seen.append((name, args))
+        def fake(deps, *args, **kwargs):
+            seen.append((name, args + tuple(sorted(kwargs.items()))))
             return result
         monkeypatch.setattr(pipeline, name, fake)
 
@@ -56,6 +56,14 @@ def test_snapshot_new_with_excludes(calls, tmp_path):
 
     assert code == 0
     assert calls == [("snapshot", (SnapshotStart.NEW, CONFIG, [("10.1/x", "scan")]))]
+
+
+def test_snapshot_replay_from(calls, tmp_path):
+    config = tmp_path / "v3.json"
+    config.write_text(CONFIG.to_json())
+
+    assert _main(tmp_path, "snapshot", "--config", str(config), "--replay-from", "8") == 0
+    assert calls == [("snapshot", (SnapshotStart.NEW, CONFIG, [], ("replay_from", 8)))]
 
 
 def test_snapshot_resume(calls, tmp_path):

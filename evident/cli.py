@@ -3,6 +3,7 @@
     evident [--db PATH] [--manifest PATH] [--pdf-dir PATH] <command>
       snapshot --config CONFIG.json [--exclude DOI --reason TEXT]...
       snapshot --resume             [--exclude DOI --reason TEXT]...
+      snapshot --config CONFIG.json --replay-from ID   # rebuild from stored responses, no LLM
       validate [--snapshot ID]
       publish  [--snapshot ID] [--accept-regression REASON]
       publish  --snapshot ID --package DIR --analysis-config FILE --heldout-labels DIR   # read-only DB
@@ -37,8 +38,10 @@ from evident.extraction import (
     load_similarity_model,
     probe_artifacts,
     prompt_hashes,
+    replay,
     run,
 )
+from evident.domain import GateResult
 from evident.harmonization import UnsupportedGradingFamilyError
 from evident.paper import AnalysisConfig
 from evident.publishing import DraftFieldError
@@ -114,7 +117,8 @@ def main(argv: Optional[list[str]] = None) -> int:
 def _snapshot(args, deps) -> int:
     start = pipeline.SnapshotStart.RESUME if args.resume else pipeline.SnapshotStart.NEW
     config = _read_config(args.config) if args.config else None
-    report = pipeline.snapshot(deps, start, config, list(zip(args.exclude, args.reason)))
+    replay = {} if args.replay_from is None else {"replay_from": args.replay_from}
+    report = pipeline.snapshot(deps, start, config, list(zip(args.exclude, args.reason)), **replay)
 
     print(f"snapshot {report.snapshot_id} [{report.model}]: {report.state.value}")
     print(f"  succeeded {report.n_succeeded}, failed {report.n_failed}, empty {report.n_failed_empty}")
@@ -125,16 +129,23 @@ def _snapshot(args, deps) -> int:
     return _EXIT_OK
 
 
+# 12 labelled guidelines cannot show non-inferiority; a pass only means no regression was detected
+_GATE_WORDING = {GateResult.PASS: "pass (not proven worse)"}
+
+
 def _validate(args, deps) -> int:
     report = pipeline.validate(deps, args.snapshot)
     gate = report.gate
     baseline = f"{report.baseline_snapshot_id} [{report.baseline_model}]" if report.baseline_snapshot_id else "none"
-    print(f"snapshot {report.snapshot_id} [{report.model}] vs baseline {baseline}: {gate.result.value}")
+    print(f"snapshot {report.snapshot_id} [{report.model}] vs baseline {baseline}: "
+          f"{_GATE_WORDING.get(gate.result, gate.result.value)}")
     _print_metrics(f"candidate {report.model}", gate.candidate)
     if gate.baseline:
         _print_metrics(f"baseline {report.baseline_model}", gate.baseline)
         print(f"  diff F1 {_fmt(gate.f1_diff)} {_fmt_ci(gate.f1_diff_ci)}, "
               f"combined {_fmt(gate.combined_diff)} {_fmt_ci(gate.combined_diff_ci)}")
+    for doi, before, after in gate.lost_tp:
+        print(f"  lost matches {doi}: {before} → {after}")
     return _EXIT_OK
 
 
@@ -221,6 +232,8 @@ def _status(args, deps) -> int:
     _print_list("failed runs", [f"{d}: {e}" for d, e in r.failures])
     _print_list("slow", [f"{d}: {s / 60:.0f} min" for d, s in r.slow])
     _print_list("outliers", [f"{d}: {why}" for d, why in r.outliers])
+    _print_list("parser rejects", [f"{d}: {n} fragments" for d, n in r.rejected])
+    _print_list("grade conflicts", [f"{d}: {n} recommendations" for d, n in r.grade_conflicts])
     _print_list("coverage gaps", r.coverage_gaps)
     _print_list("PDF changed since its run (restore it, rebind-pdf, or add --force)", r.pdf_changed)
     print(f"  editions: current {r.n_current}, superseded {r.n_superseded}")
@@ -259,6 +272,8 @@ def _parser() -> argparse.ArgumentParser:
     start.add_argument("--resume", action="store_true", help="continue the building snapshot")
     snap.add_argument("--exclude", action="append", default=[], metavar="DOI")
     snap.add_argument("--reason", action="append", default=[], metavar="TEXT")
+    snap.add_argument("--replay-from", type=int, metavar="ID",
+                      help="parse and dedup that snapshot's stored responses again; no model call")
 
     val = commands.add_parser("validate", help="score against the labelled guidelines and gate")
     val.add_argument("--snapshot", type=int, help="snapshot id (default: latest complete)")
@@ -310,6 +325,7 @@ def _deps(args, store: Store) -> pipeline.PipelineDeps:
         release_archive_dir=_RELEASE_ARCHIVE,
         prompt_hashes=prompt_hashes,
         rebind_log_path=_REBIND_LOG,
+        replayer=lambda cfg, pdf, doi, calls: replay(cfg, pdf, doi, calls, Models(similarity=similarity)),
     )
 
 

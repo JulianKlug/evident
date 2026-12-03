@@ -152,6 +152,18 @@ _MIGRATIONS = [
         "ALTER TABLE guideline ADD COLUMN strength_scale TEXT",
         "ALTER TABLE guideline ADD COLUMN evidence_scale TEXT",
     ]),
+    (6, [
+        # Extraction source hash, part of the version id from v3 (audit I8)
+        "ALTER TABLE extractor_version ADD COLUMN code_sha256 TEXT",
+    ]),
+    (7, [
+        # Parsed records rejected as fragments (audit I1)
+        "ALTER TABLE extraction_run ADD COLUMN n_rejected INTEGER",
+    ]),
+    (8, [
+        # Exact copies with conflicting grades; dedup kept one (audit I3)
+        "ALTER TABLE recommendation ADD COLUMN grade_conflict INTEGER NOT NULL DEFAULT 0",
+    ]),
 ]
 _CODE_SCHEMA_VERSION = _MIGRATIONS[-1][0]
 
@@ -319,10 +331,10 @@ class Store:
         with self._transaction():
             self._conn.execute(
                 """INSERT INTO extractor_version (id, config_json, model_name, model_digest,
-                                                  classifier_sha256, embedding_revision, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                                                  classifier_sha256, embedding_revision, created_at, code_sha256)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                 (v.id, v.config_json, v.model_name, v.model_digest,
-                 v.classifier_sha256, v.embedding_revision, _now()),
+                 v.classifier_sha256, v.embedding_revision, _now(), v.code_sha256),
             )
 
     def get_extractor_version(self, version_id: str) -> Optional[ExtractorVersion]:
@@ -424,8 +436,20 @@ class Store:
         return [self._snapshot_from_row(r) for r in rows]
 
     def latest_snapshot(self, state: SnapshotState) -> Optional[Snapshot]:
+        # Published: the last one published, which need not be the highest id
+        order = "published_at DESC, id DESC" if state == SnapshotState.PUBLISHED else "id DESC"
         row = self._conn.execute(
-            "SELECT * FROM snapshot WHERE state = ? ORDER BY id DESC LIMIT 1", (state.value,),
+            f"SELECT * FROM snapshot WHERE state = ? ORDER BY {order} LIMIT 1", (state.value,),
+        ).fetchone()
+        return self._snapshot_from_row(row) if row else None
+
+    def published_before(self, snapshot_id: int) -> Optional[Snapshot]:
+        """The snapshot published last before `snapshot_id` was: its gate baseline."""
+        row = self._conn.execute(
+            """SELECT * FROM snapshot WHERE state = ? AND published_at <
+                   (SELECT published_at FROM snapshot WHERE id = ?)
+               ORDER BY published_at DESC, id DESC LIMIT 1""",
+            (SnapshotState.PUBLISHED.value, snapshot_id),
         ).fetchone()
         return self._snapshot_from_row(row) if row else None
 
@@ -461,7 +485,7 @@ class Store:
 
     def finish_run(self, run_id: int, recs: list[RawRecommendation],
                    calls: list[LlmCall], n_pages: int,
-                   few_shot: Optional[list[dict]] = None) -> RunStatus:
+                   few_shot: Optional[list[dict]] = None, n_rejected: int = 0) -> RunStatus:
         """few_shot: examples the extractor actually used, known only after the run; replaces start_run's."""
         status = RunStatus.SUCCEEDED if recs else RunStatus.FAILED_EMPTY
         started_at = self._run_started_at(run_id)
@@ -474,9 +498,9 @@ class Store:
             self._insert_calls(run_id, calls)
             self._conn.execute(
                 """UPDATE extraction_run SET status = ?, finished_at = ?, duration_s = ?,
-                                              n_pages = ?, n_llm_calls = ?
+                                              n_pages = ?, n_llm_calls = ?, n_rejected = ?
                    WHERE id = ?""",
-                (status.value, finished_at, duration_s, n_pages, len(calls), run_id),
+                (status.value, finished_at, duration_s, n_pages, len(calls), n_rejected, run_id),
             )
             if few_shot is not None:
                 self._conn.execute(
@@ -545,12 +569,13 @@ class Store:
 
     def recommendations(self, run_id: int) -> list[RawRecommendation]:
         rows = self._conn.execute(
-            """SELECT ordinal, text, raw_strength, raw_certainty, raw_category, page, chunk_id
+            """SELECT ordinal, text, raw_strength, raw_certainty, raw_category, page, chunk_id, grade_conflict
                FROM recommendation WHERE run_id = ? ORDER BY ordinal""",
             (run_id,),
         ).fetchall()
         return [
-            RawRecommendation(**{**dict(r), "raw_category": Category(r["raw_category"])})
+            RawRecommendation(**{**dict(r), "raw_category": Category(r["raw_category"]),
+                                 "grade_conflict": bool(r["grade_conflict"])})
             for r in rows
         ]
 
@@ -641,10 +666,10 @@ class Store:
     def _insert_recommendations(self, run_id: int, recs: list[RawRecommendation]) -> None:
         self._conn.executemany(
             """INSERT INTO recommendation (run_id, ordinal, text, raw_strength, raw_certainty,
-                                           raw_category, page, chunk_id)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                                           raw_category, page, chunk_id, grade_conflict)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             [(run_id, r.ordinal, r.text, r.raw_strength, r.raw_certainty,
-              Category(r.raw_category).value, r.page, r.chunk_id) for r in recs],
+              Category(r.raw_category).value, r.page, r.chunk_id, int(r.grade_conflict)) for r in recs],
         )
 
     def _insert_calls(self, run_id: int, calls: list[LlmCall]) -> None:

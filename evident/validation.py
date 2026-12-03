@@ -41,6 +41,7 @@ from extraction.datasets import GtMode, load_acp_datasets, load_icu_datasets
 from utils.doi import normalize_doi
 
 _GATE_MARGIN = 0.02
+_MAX_TP_LOSS = 2  # per labelled guideline; one or two lost matches can be BioLORD matching noise
 _N_BOOTSTRAP = 2000
 _CI_PERCENTILES = (2.5, 97.5)
 _MATCH_THRESHOLD = 0.65  # BioLORD; the legacy benchmark's value
@@ -133,6 +134,8 @@ class GateReport:
     f1_diff_ci: Optional[tuple[Optional[float], Optional[float]]] = None
     combined_diff: Optional[float] = None
     combined_diff_ci: Optional[tuple[Optional[float], Optional[float]]] = None
+    # (doi, baseline TPs, candidate TPs) for guidelines that lost more than _MAX_TP_LOSS or all of them
+    lost_tp: tuple[tuple[str, int, int], ...] = ()
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), sort_keys=True, default=lambda e: e.value)
@@ -248,9 +251,11 @@ def score(recs_by_doi: dict[str, list[RawRecommendation]], labelled: Sequence[La
 
 def gate(candidate: SnapshotScore, baseline: Optional[SnapshotScore],
          n_boot: int = _N_BOOTSTRAP, seed: int = 0) -> GateReport:
-    """Paired guideline-cluster bootstrap; FAIL iff the upper diff bound is below -margin.
+    """FAIL iff the upper bound of a paired guideline-cluster bootstrap diff is below -margin, or any
+    labelled guideline loses more than _MAX_TP_LOSS true positives (or all of them).
 
-    Example: F1 diff CI (-0.10, -0.03) → FAIL; (-0.08, +0.01) → PASS (not a clear regression).
+    Example: F1 diff CI (-0.10, -0.03) → FAIL; (-0.08, +0.01) → PASS (not proven worse).
+    The second rule catches what 12 clusters cannot: 3 guidelines extracting nothing leave the CI at 0.
     """
     rng = np.random.default_rng(seed)
     n = len(candidate.per_guideline)
@@ -272,9 +277,10 @@ def gate(candidate: SnapshotScore, baseline: Optional[SnapshotScore],
     f1_diff_ci = _ci(cand_f1 - base_f1)
     combined_diff_ci = _ci(cand_combined - base_combined)
 
+    lost_tp = _lost_tp(candidate, baseline)
     regressed = any(ci[1] is not None and ci[1] < -_GATE_MARGIN for ci in (f1_diff_ci, combined_diff_ci))
     return GateReport(
-        result=GateResult.FAIL if regressed else GateResult.PASS,
+        result=GateResult.FAIL if regressed or lost_tp else GateResult.PASS,
         n_guidelines=n,
         candidate=cand_metrics,
         baseline=base_metrics,
@@ -282,7 +288,17 @@ def gate(candidate: SnapshotScore, baseline: Optional[SnapshotScore],
         f1_diff_ci=f1_diff_ci,
         combined_diff=_diff(cand_metrics.combined_accuracy, base_metrics.combined_accuracy),
         combined_diff_ci=combined_diff_ci,
+        lost_tp=lost_tp,
     )
+
+
+def _lost_tp(candidate: SnapshotScore, baseline: SnapshotScore) -> tuple[tuple[str, int, int], ...]:
+    """Guidelines whose true positives dropped by more than _MAX_TP_LOSS, or to zero: (doi, before, after)."""
+    lost = []
+    for c, b in zip(candidate.per_guideline, baseline.per_guideline):
+        if b.tp - c.tp > _MAX_TP_LOSS or (c.tp == 0 < b.tp):
+            lost.append((c.doi, b.tp, c.tp))
+    return tuple(lost)
 
 
 # ── loading ─────────────────────────────────────────────────────

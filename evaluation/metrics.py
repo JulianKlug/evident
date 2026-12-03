@@ -44,10 +44,11 @@ def _build_confusion_matrix(predicted: list[str], actual: list[str], labels: lis
     """Build a confusion matrix as a DataFrame."""
     if labels is None:
         labels = sorted(set(predicted) | set(actual))
+    # {predicted column: {actual row: count}}: DataFrame reads the outer keys as columns
     matrix = {label: {l2: 0 for l2 in labels} for label in labels}
     for p, a in zip(predicted, actual):
         if p in matrix and a in matrix[p]:
-            matrix[a][p] += 1
+            matrix[p][a] += 1
     return pd.DataFrame(matrix, index=labels, columns=labels)
 
 

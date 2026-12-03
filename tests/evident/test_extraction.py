@@ -10,10 +10,12 @@ import pytest
 import evident.extraction as ex
 import extraction.extractor as extractor_mod
 import extraction.self_consistency as sc_mod
-from evident.domain import Category, ThinkingMode
+from evident.domain import Category, Certainty, Direction, Strength, ThinkingMode
 from evident.extraction import (
     ArtifactMismatchError,
     Artifacts,
+    CodeHashMode,
+    DedupGrades,
     ConsensusMode,
     ExtractionMode,
     ExtractorConfig,
@@ -24,6 +26,7 @@ from evident.extraction import (
     version_for,
 )
 from extraction.deduplication import DedupKey
+from extraction.response_parser import WrapMode
 from extraction.llm_client import LLMResponse, ThinkMode
 from extraction.pdf_loader import PDFPage
 from tests.legacy_golden import FakeEncoder, expected_path, load_fixture
@@ -64,6 +67,11 @@ class TestConfig:
         with open("configs/v0_qwen38-64k_dedup097.json") as f:
             stored = f.read()
         assert "dedup_key" not in ExtractorConfig.from_json(stored).to_json()
+
+    def test_default_wrap_left_out_of_canonical_json(self):
+        assert "wrap" not in json.loads(_CFG.to_json())
+        with pytest.raises(ValueError, match="wrap"):
+            dataclasses.replace(_CFG, mode=ExtractionMode.SELF_CONSISTENCY, wrap=WrapMode.JOIN)
 
     def test_alphanumeric_dedup_refused_with_self_consistency(self):
         with pytest.raises(ValueError, match="dedup_key"):
@@ -112,6 +120,40 @@ class TestVersion:
 
     def test_check_artifacts_ok(self):
         check_artifacts(version_for(_CFG, _ARTIFACTS), _ARTIFACTS)
+
+
+class TestCodeHash:
+    """Audit I8: a parser, dedup or prompt edit must not run under an existing version id."""
+
+    def test_off_by_default_keeps_v2_identity(self):
+        # v2 (snapshot 8) was hashed without code: its config JSON and id must not change
+        assert "code_hash" not in json.loads(_CFG.to_json())
+        assert version_for(_CFG, _ARTIFACTS).id == version_for(_CFG, dataclasses.replace(_ARTIFACTS)).id
+
+    def test_repo_v2_version_id_unchanged(self):
+        with open("configs/v2_qwen38-64k_alnum.json") as f:
+            assert "code_hash" not in ExtractorConfig.from_json(f.read()).to_json()
+
+    def test_code_change_changes_id(self):
+        cfg = dataclasses.replace(_CFG, code_hash=CodeHashMode.ON)
+        a = dataclasses.replace(_ARTIFACTS, code_sha256="c1")
+        b = dataclasses.replace(_ARTIFACTS, code_sha256="c2")
+        assert version_for(cfg, a).id != version_for(cfg, b).id
+
+    def test_code_drift_named(self):
+        cfg = dataclasses.replace(_CFG, code_hash=CodeHashMode.ON)
+        version = version_for(cfg, dataclasses.replace(_ARTIFACTS, code_sha256="c1"))
+        with pytest.raises(ArtifactMismatchError) as err:
+            check_artifacts(version, dataclasses.replace(_ARTIFACTS, code_sha256="c2"))
+        assert err.value.field == "code_sha256"
+
+    def test_code_sha256_covers_parser_source(self, tmp_path, monkeypatch):
+        parser = tmp_path / "response_parser.py"
+        parser.write_text("a = 1\n")
+        monkeypatch.setattr(ex, "_HASHED_SOURCES", (str(parser),))
+        before = ex._code_sha256()
+        parser.write_text("a = 2\n")
+        assert ex._code_sha256() != before
 
 
 class _Client:
@@ -199,6 +241,65 @@ class TestRun:
                Models(similarity=None))
 
         assert seen["dedup_key"] == DedupKey.ALPHANUMERIC
+
+    def test_wrap_forwarded_and_rejects_reported(self, acp, monkeypatch):
+        # Audit I1: v3 joins wrapped lines; the run reports how many fragments the parser rejected
+        seen = {}
+
+        def fake_extract(source, **kwargs):
+            seen.update(kwargs)
+            return extractor_mod.ExtractionResult(pd.DataFrame(columns=["recommendation"]), 0, 0, 0, 0,
+                                                  n_rejected=2)
+        monkeypatch.setattr(ex, "extract_guideline", fake_extract)
+
+        out = ex.run(dataclasses.replace(acp["cfg"], wrap=WrapMode.JOIN), acp["pdf"], _DOI, Models(similarity=None))
+
+        assert seen["wrap"] == WrapMode.JOIN and out.n_rejected == 2
+
+    def test_grade_aware_dedup_forwarded_and_conflicts_stored(self, acp, monkeypatch):
+        # Audit I2/I3: v3 dedup reads harmonized grades; a conflict flag reaches the stored recommendation
+        seen = {}
+
+        def fake_extract(source, **kwargs):
+            seen.update(kwargs)
+            df = pd.DataFrame({"recommendation": ["Use X"], "class": ["Strong For"], "LOE": ["High"],
+                               "category": ["graded"], "page": [1], "chunk_id": [0], "grade_conflict": [True]})
+            return extractor_mod.ExtractionResult(df, 1, 1, 1, 1)
+        monkeypatch.setattr(ex, "extract_guideline", fake_extract)
+
+        out = ex.run(dataclasses.replace(acp["cfg"], dedup_grades=DedupGrades.AWARE), acp["pdf"], _DOI,
+                     Models(similarity=None))
+
+        axes = seen["grade_axes"](pd.Series({"recommendation": "We suggest X", "class": "Conditional For",
+                                             "LOE": "Very low", "category": "graded"}))
+        assert axes == (Strength.WEAK, Direction.FOR, Certainty.VERY_LOW)
+        assert out.recs[0].grade_conflict is True
+
+    def test_grade_blind_dedup_by_default(self, acp, monkeypatch):
+        seen = {}
+
+        def fake_extract(source, **kwargs):
+            seen.update(kwargs)
+            return extractor_mod.ExtractionResult(pd.DataFrame(columns=["recommendation"]), 0, 0, 0, 0)
+        monkeypatch.setattr(ex, "extract_guideline", fake_extract)
+        ex.run(acp["cfg"], acp["pdf"], _DOI, Models(similarity=None))
+        assert seen["grade_axes"] is None
+
+    def test_replay_reproduces_run_without_the_model(self, acp):
+        # Rebuild a run from its stored responses: same rows, no model call
+        out = ex.run(acp["cfg"], acp["pdf"], _DOI, Models(similarity=None))
+        n_calls = len(acp["client"].kwargs)
+
+        replayed = ex.replay(acp["cfg"], acp["pdf"], _DOI, out.calls, Models(similarity=None))
+
+        assert replayed.recs == out.recs and replayed.calls == out.calls
+        assert len(acp["client"].kwargs) == n_calls
+
+    def test_replay_refuses_other_prompts(self, acp):
+        out = ex.run(acp["cfg"], acp["pdf"], _DOI, Models(similarity=None))
+        tampered = [dataclasses.replace(out.calls[0], prompt_sha256="other")] + out.calls[1:]
+        with pytest.raises(ex.ReplayPromptMismatchError):
+            ex.replay(acp["cfg"], acp["pdf"], _DOI, tampered, Models(similarity=None))
 
     def test_zero_shot_skips_examples(self, acp):
         cfg = dataclasses.replace(acp["cfg"], few_shot=FewShotMode.ZERO_SHOT)

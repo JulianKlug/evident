@@ -212,11 +212,13 @@ class TestHumanCheck:
         labels = [HumanLabel("d", 0, 1, "merged", True),     # agree
                   HumanLabel("d", 2, 3, "split", True),      # missed duplicate
                   HumanLabel("d", 0, 2, "split", False),     # agree
-                  HumanLabel("d", 3, 4, "merged", True)]     # same text, other grade → different: agree
+                  HumanLabel("d", 3, 4, "merged", True)]     # reviewer: same; kept apart (grades differ)
         check = score_human_check(labels, rows, removed)
-        assert (check.n, check.n_agree, check.n_false_merge, check.n_missed) == (4, 3, 0, 1)
-        assert check.by_stratum == {"merged": {"n": 2, "n_agree": 2}, "split": {"n": 2, "n_agree": 1}}
-        assert 0 < check.agree_ci_low < 0.75 < check.agree_ci_high < 1
+        # Audit I7: scored against the reviewer alone; "same" with other grades is a miss, counted apart
+        assert (check.n, check.n_agree, check.n_false_merge, check.n_missed) == (4, 2, 0, 2)
+        assert check.n_missed_grade_differs == 1
+        assert check.by_stratum == {"merged": {"n": 2, "n_agree": 1}, "split": {"n": 2, "n_agree": 1}}
+        assert 0 < check.agree_ci_low < 0.5 < check.agree_ci_high < 1
 
     def test_false_merge_counted(self):
         rows = [_row("d", 0), _row("d", 1)]

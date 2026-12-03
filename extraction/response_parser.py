@@ -6,6 +6,7 @@ import csv
 import io
 import json
 import re
+from enum import Enum
 
 import pandas as pd
 
@@ -31,6 +32,26 @@ _CATEGORY_BY_TOKEN = {
 _COLUMNS = ["recommendation", "class", "LOE", "category"]
 
 
+class WrapMode(str, Enum):
+    """How lines without pipes are treated."""
+    LEGACY = "legacy"  # v0–v2: dropped (a wrapped record keeps only its last line)
+    JOIN = "join"      # v3: joined onto the record they precede, fragments rejected
+
+
+# Model commentary directly above a record: "**Extracted Recommendations:**", "Based on the provided text, …"
+# Only "the provided text": "Based on a single RCT, we suggest …" is a recommendation
+_PREAMBLE = re.compile(r"^\s*(\*\*.*\*\*:?|based on the (provided|given|above)\b.*|here (is|are)\b.*|note:.*)$",
+                       re.IGNORECASE)
+_BULLET = re.compile(r"^\s*[-*\u2022]\s*")
+# A grade printed in the text: "(conditional recommendation, low certainty)." (opening paren may be on the previous page)
+_TEXT_GRADE_TAIL = re.compile(r"\(?[^()]*\b(?:recommendation|evidence|certainty)\b[^()]*\)\W*$", re.IGNORECASE)
+_WORD = re.compile(r"[A-Za-z]{2,}")
+_MIN_WORDS = 3  # "tion", "Prognosis", "ratio < 150", "Strong For": fragments, not recommendations
+# Grade copied from the V0 prompt template: "strong/conditional [for/against]", "high/moderate/low/very low"
+_TEMPLATE_ECHO = re.compile(r"\bstrong\s*/\s*conditional\b|\bhigh\s*/\s*moderate\b|\blow\s*/\s*very low\b",
+                            re.IGNORECASE)
+
+
 def _to_frame(records: list[dict]) -> pd.DataFrame:
     """Build the parser output; `category` derives from the grade token."""
     df = pd.DataFrame(records, columns=["recommendation", "class", "LOE"])
@@ -38,7 +59,7 @@ def _to_frame(records: list[dict]) -> pd.DataFrame:
     return df[_COLUMNS]
 
 
-def parse_llm_response(raw_text: str, has_thinking: bool = False) -> pd.DataFrame:
+def parse_llm_response(raw_text: str, has_thinking: bool = False, wrap: WrapMode = WrapMode.LEGACY) -> pd.DataFrame:
     """Parse raw LLM text into a DataFrame with columns [recommendation, class, LOE, category].
 
     Pipeline: strip thinking → remove boilerplate → pipe-delimited parse → CSV fallback.
@@ -48,6 +69,9 @@ def parse_llm_response(raw_text: str, has_thinking: bool = False) -> pd.DataFram
 
     text = raw_text
     text = _strip_thinking_tags(text)
+
+    if wrap == WrapMode.JOIN:
+        return _parse_joined(text)
 
     text = _remove_boilerplate(text)
 
@@ -153,6 +177,70 @@ def _parse_pipe_delimited(text: str) -> list[dict]:
     if n_dropped > 0:
         print(f"  [Parser] Parsed {len(records)} recs, dropped {n_dropped} malformed lines", flush=True)
     return records
+
+
+def _parse_joined(text: str) -> pd.DataFrame:
+    """v3 parse: wrapped records joined, fragments rejected; df.attrs["n_rejected"] counts the rejects.
+
+    Example: "We suggest … ventila-" + "tion (…). | conditional for | low" → one record "We suggest … ventilation (…).".
+    """
+    if text.strip().upper() == NO_RECOMMENDATIONS_SENTINEL:
+        return _with_rejected(pd.DataFrame(columns=_COLUMNS), 0)
+
+    records = _parse_pipe_delimited(_join_wrapped(text))
+    if not records:
+        records = _fallback_csv_parse(_remove_boilerplate(text))
+
+    kept = [_blank_template_echo(r) for r in records if not _is_fragment(r["recommendation"])]
+    df = _to_frame(kept) if kept else pd.DataFrame(columns=_COLUMNS)
+    return _with_rejected(df, len(records) - len(kept))
+
+
+def _join_wrapped(text: str) -> str:
+    """Prepend each block of pipe-less lines to the piped line right below it; a blank line ends a block."""
+    out = []
+    pending: list[str] = []
+    for line in text.strip().split("\n"):
+        stripped = line.strip()
+        if "|" not in stripped and (not stripped or _PREAMBLE.match(stripped)
+                                    or stripped.upper() == NO_RECOMMENDATIONS_SENTINEL):
+            pending = []
+            continue
+        if "|" not in stripped:
+            pending.append(stripped)
+            continue
+
+        out.append(_join_lines(pending + [stripped]) if pending else stripped)
+        pending = []
+    return "\n".join(out)
+
+
+def _join_lines(lines: list[str]) -> str:
+    """Rejoin wrapped lines: "neuro-" + "muscular" → "neuromuscular"; bullets become "; " items."""
+    joined = lines[0]
+    for line in lines[1:]:
+        if _BULLET.match(line):
+            joined = f"{joined.rstrip(';:, ')}; {_BULLET.sub('', line)}"
+        elif joined.endswith("-") and line[:1].islower():
+            joined = joined[:-1].rstrip() + line
+        else:
+            joined = f"{joined} {line}"
+    return _BULLET.sub("", joined)
+
+
+def _is_fragment(rec: str) -> bool:
+    """Too few words once a printed grade is removed: a line split off its record, not a recommendation."""
+    return len(_WORD.findall(_TEXT_GRADE_TAIL.sub("", rec))) < _MIN_WORDS
+
+
+def _blank_template_echo(record: dict) -> dict:
+    """An axis copied from the prompt template carries no grade: blank it, so it maps as unmapped."""
+    return {k: ("" if k in ("class", "LOE") and _TEMPLATE_ECHO.search(v) else v) for k, v in record.items()}
+
+
+def _with_rejected(df: pd.DataFrame, n_rejected: int) -> pd.DataFrame:
+    df.attrs["n_rejected"] = n_rejected
+    return df
 
 
 def _fallback_csv_parse(text: str) -> list[dict]:

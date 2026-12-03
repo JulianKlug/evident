@@ -7,8 +7,8 @@ import os
 
 import pytest
 
-from evident.domain import GateResult, MemberOrigin, RunStatus, SnapshotState, ThinkingMode
-from evident.extraction import ArtifactMismatchError
+from evident.domain import Category, RawRecommendation, GateResult, MemberOrigin, RunStatus, SnapshotState, ThinkingMode
+from evident.extraction import ArtifactMismatchError, ExtractionOutput
 from evident.pipeline import (
     AddStatus,
     AmbiguousPublishError,
@@ -21,6 +21,7 @@ from evident.pipeline import (
     NoSnapshotInProgressError,
     NothingToPublishError,
     PublishBlockedError,
+    ReplaySourceMissingError,
     SnapshotInProgressError,
     SnapshotStart,
     StaleValidationError,
@@ -164,6 +165,19 @@ class TestValidate:
 
         assert report.baseline_snapshot_id == published.id
         assert report.gate.result == GateResult.FAIL
+
+
+    def test_revalidating_the_published_snapshot_keeps_its_baseline(self, world):
+        # Audit I6: re-validating published snapshot 8 stored no_baseline over its pass vs snapshot 5
+        first = _published(world)
+        second = snapshot(world.deps(), _NEW, WORSE_CONFIG).snapshot_id
+        validate(world.deps())
+        publish(world.deps(), accept_regression="test")
+
+        report = validate(world.deps(), second)
+
+        assert report.baseline_snapshot_id == first.id
+        assert world.store.latest_validation(second).baseline_snapshot_id == first.id
 
 
 class TestPublish:
@@ -348,6 +362,21 @@ class TestStatus:
         world.store._conn.execute("UPDATE extraction_run SET duration_s = 10.0 WHERE guideline_id = ?", (gid,))
         assert [doi for doi, _ in status(world.deps()).slow] == [_C]
 
+    def test_parser_rejects_listed(self, world):
+        # Audit I1: a run whose parser rejected fragments is named, with the count
+        snapshot(world.deps(), _NEW, CONFIG)
+        gid = world.store.get_guideline(_C).id
+        world.store._conn.execute("UPDATE extraction_run SET n_rejected = 2 WHERE guideline_id = ?", (gid,))
+        assert status(world.deps()).rejected == [(_C, 2)]
+
+    def test_grade_conflicts_counted(self, world):
+        # Audit I3: runs whose dedup kept one of several conflicting grades are named, with the count
+        snapshot(world.deps(), _NEW, CONFIG)
+        gid = world.store.get_guideline(_C).id
+        world.store._conn.execute("""UPDATE recommendation SET grade_conflict = 1 WHERE ordinal = 0 AND run_id IN
+                                     (SELECT id FROM extraction_run WHERE guideline_id = ?)""", (gid,))
+        assert status(world.deps()).grade_conflicts == [(_C, 1)]
+
     def test_low_recall_outlier(self, world):
         # B (ESICM) extracts 9 recs, C (ESICM) 1: below half of the ESICM median 5
         class _Verbose(FakeRunner):
@@ -459,3 +488,33 @@ class TestChooseAndReject:
 
         assert report.republished and report.snapshot_id == published.id
         assert world.store.get_snapshot(candidate).state == SnapshotState.COMPLETE
+
+
+class TestReplay:
+    """A snapshot rebuilt from another snapshot's stored responses: no model call, a new version."""
+
+    def test_replay_feeds_stored_calls_to_the_replayer(self, world):
+        snapshot(world.deps(), _NEW, CONFIG)
+        source = world.store.latest_snapshot(SnapshotState.COMPLETE).id
+        seen = []
+
+        def replayer(cfg, pdf_path, doi, calls):
+            seen.append((doi, [c.raw_text for c in calls]))
+            return ExtractionOutput(recs=[RawRecommendation(0, "Use X", "Strong For", "High", Category.GRADED)],
+                                    calls=calls, n_pages=1, few_shot=[])
+        runner = FakeRunner()
+        replay_cfg = dataclasses.replace(CONFIG, dedup_threshold=0.5)
+
+        report = snapshot(world.deps(runner=runner, replayer=replayer), _NEW, replay_cfg, replay_from=source)
+
+        assert runner.calls == []
+        assert sorted(doi for doi, _ in seen) == [_A, _B, _C]
+        assert all(texts == ["r"] for _, texts in seen)
+        assert report.snapshot_id != source and report.n_succeeded == 3
+
+    def test_replay_needs_a_source_run_per_member(self, world):
+        snapshot(world.deps(runner=FakeRunner(fail=(_C,))), _NEW, CONFIG)
+        source = world.store.latest_snapshot(SnapshotState.BUILDING).id
+        with pytest.raises(ReplaySourceMissingError, match=_C):
+            snapshot(world.deps(replayer=lambda *a: None), _NEW, dataclasses.replace(CONFIG, dedup_threshold=0.5),
+                     replay_from=source)

@@ -15,6 +15,9 @@ _SCHEME_TERMINOLOGY = {
         "level_label": "level of confidence",
         "grade_values": "strong/conditional [for/against]",
         "level_values": "high/moderate/low/very low",
+        # V2: every value spelled out; the model copied the template above as a grade
+        "grade_choices": "Strong For, Strong Against, Conditional For, Conditional Against",
+        "level_choices": "High, Moderate, Low, Very Low",
         "domain": "clinical practice guideline",
     },
     "abcd_123": {
@@ -37,6 +40,7 @@ _SCHEME_TERMINOLOGY = {
 class PromptVersion(str, Enum):
     V0 = "v0"  # legacy: graded recommendations only (text frozen, golden-tested)
     V1 = "v1"  # also best-practice statements and explicit non-recommendations
+    V2 = "v2"  # v0 scope; grade values spelled out, one line per recommendation (audit I4, I1)
 
 
 # Sentinel grade tokens for ungraded statements (V1); parsed into `category`
@@ -78,6 +82,10 @@ def build_prompt(
 
     parts = []
     is_v1 = strategy.prompt_version == PromptVersion.V1
+    is_v2 = strategy.prompt_version == PromptVersion.V2
+    if is_v2:
+        grade_values = terms.get("grade_choices", grade_values.replace("/", ", "))
+        level_values = terms.get("level_choices", level_values.replace("/", ", "))
 
     # V1 widens the definition to ungraded statements; V0 text must stay byte-identical
     if is_v1:
@@ -135,6 +143,11 @@ def build_prompt(
             f"- Copy the recommendation text EXACTLY as written — do NOT paraphrase or summarize\n"
             f"- Do NOT extract: background statements, evidence summaries, section headers, "
             f"or statements without an explicit {grade_label} and {level_label}\n"
+        )
+    if is_v2:
+        scope_rules += (
+            f"- Write each recommendation on ONE line, even when it spans several lines or bullet points "
+            f"in the source\n"
         )
     parts.append(
         f"Rules:\n"

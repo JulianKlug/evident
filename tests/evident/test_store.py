@@ -1,5 +1,6 @@
 """Tests for evident.store against throwaway SQLite files."""
 
+import dataclasses
 import json
 import sqlite3
 
@@ -88,7 +89,7 @@ class TestMigrations:
         conn = sqlite3.connect(path)
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         assert tables == _TABLES
-        assert conn.execute("SELECT version FROM schema_version").fetchall() == [(5,)]
+        assert conn.execute("SELECT version FROM schema_version").fetchall() == [(8,)]
 
     def test_v1_file_migrates_to_latest_keeping_rows(self, tmp_path, monkeypatch):
         path = str(tmp_path / "db.sqlite")
@@ -101,8 +102,11 @@ class TestMigrations:
             conn.row_factory = sqlite3.Row
             v1 = Store(conn)
             v1._migrate()
-            v1.register_extractor_version(_VERSION)
-            # Raw SQL: upsert_guideline now writes the v5 scale columns, create_snapshot the v2 origin column
+            # Raw SQL: register_extractor_version now writes the v6 code hash, upsert_guideline the v5 scale
+            # columns, create_snapshot the v2 origin column
+            conn.execute("""INSERT INTO extractor_version (id, config_json, model_name, model_digest, created_at)
+                            VALUES (?, ?, ?, ?, 't')""",
+                         (_VERSION.id, _VERSION.config_json, _VERSION.model_name, _VERSION.model_digest))
             gid = conn.execute("""INSERT INTO guideline (doi, society, year, title, topic_id, grading_family,
                                                          added_at)
                                   VALUES ('10.1/a', 'ACP', 2023, 'T', 'topic', 'grade', 't')""").lastrowid
@@ -116,6 +120,7 @@ class TestMigrations:
             assert s.members(1) == [store_mod.SnapshotMember(gid, None, MemberOrigin.INITIAL)]
             assert s.runs(1)[0].code_sha is None
             assert s.get_guideline("10.1/a") is not None
+            assert s.get_extractor_version(_VERSION.id).code_sha256 is None
 
 
     def test_reopen_is_noop(self, tmp_path):
@@ -430,3 +435,30 @@ class TestReject:
         snapshot_id, _ = snapshot
         with pytest.raises(ValueError):
             store.reject_snapshot(snapshot_id, " ")
+
+
+def test_finish_run_stores_parser_rejects(store, snapshot):
+    # Audit I1: fragments the parser rejected stay visible on the run
+    snap, gids = snapshot
+    run = store.start_run(snap, gids[0], ThinkingMode.OFF, few_shot=[])
+    store.finish_run(run, [_REC], [_CALL], n_pages=10, n_rejected=3)
+    assert store.runs(snap)[0].n_rejected == 3
+
+
+def test_grade_conflict_round_trips(store, snapshot):
+    # Audit I3: exact copies with conflicting grades stay flagged on the stored row
+    snap, gids = snapshot
+    run = store.start_run(snap, gids[0], ThinkingMode.OFF, few_shot=[])
+    store.finish_run(run, [dataclasses.replace(_REC, grade_conflict=True)], [_CALL], n_pages=10)
+    assert store.recommendations(run)[0].grade_conflict is True
+
+
+def test_latest_published_by_publication_time(store, snapshot):
+    # Audit I10: "latest published" ordered by id picked a higher-id snapshot published earlier
+    snap_a, gids = snapshot
+    snap_b = store.create_snapshot("v1", gids)
+    store._conn.execute("UPDATE snapshot SET state = 'published', published_at = '2026-01-02' WHERE id = ?", (snap_a,))
+    store._conn.execute("UPDATE snapshot SET state = 'published', published_at = '2026-01-01' WHERE id = ?", (snap_b,))
+    assert store.latest_snapshot(SnapshotState.PUBLISHED).id == snap_a
+    assert store.published_before(snap_a).id == snap_b
+    assert store.published_before(snap_b) is None

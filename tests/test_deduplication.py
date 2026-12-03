@@ -124,3 +124,67 @@ class TestAlphanumericKey:
         df = _make_df(["Use drug X", "Use drug X (conditional recommendation, low certainty of evidence)"])
         df["page"] = [4, 1]
         assert deduplicate_recommendations(df, key=DedupKey.ALPHANUMERIC)["page"].tolist() == [1]
+
+
+def _axes(row):
+    """Toy grade reader for tests: (strength, direction, certainty), None where unmapped."""
+    strength, _, direction = str(row["class"]).lower().partition(" ")
+    certainty = str(row["LOE"]).lower() or None
+    return (strength or None, direction or None, certainty)
+
+
+class _AlwaysSimilar:
+    def compute_similarity(self, t1, t2):
+        return 0.99
+
+
+class TestGradeAwareSemanticDedup:
+    """Audit I2: dedup 0.97 merged opposite recommendations whose grades differ."""
+
+    def test_different_grades_not_merged(self):
+        # Snapshot 8, 10.1007/s00134-021-06368-4: hyperoxaemia was lost inside hypoxaemia
+        df = _make_df(["We recommend avoiding hypoxaemia in adults with ROSC after cardiac arrest in any setting",
+                       "We suggest avoiding hyperoxaemia in adults with ROSC after cardiac arrest"],
+                      classes=["Strong For", "Weak For"], loes=["Very Low", "Low"])
+        out = deduplicate_recommendations(df, similarity_threshold=0.97, similarity_model=_AlwaysSimilar(),
+                                          grade_axes=_axes)
+        assert len(out) == 2
+
+    def test_equal_grades_still_merged(self):
+        df = _make_df(["Use drug X in adults with sepsis", "Use drug X in adults with sepsis now"],
+                      classes=["Strong For"] * 2, loes=["High"] * 2)
+        out = deduplicate_recommendations(df, similarity_threshold=0.97, similarity_model=_AlwaysSimilar(),
+                                          grade_axes=_axes)
+        assert len(out) == 1
+
+    def test_missing_axis_merges_and_keeps_the_graded_copy(self):
+        df = _make_df(["Use drug X in adults with sepsis now", "Use drug X in adults with sepsis"],
+                      classes=["", "Strong For"], loes=["", "High"])
+        out = deduplicate_recommendations(df, similarity_threshold=0.97, similarity_model=_AlwaysSimilar(),
+                                          grade_axes=_axes)
+        assert (out.iloc[0]["class"], out.iloc[0]["LOE"]) == ("Strong For", "High")
+
+
+class TestExactDedupGradeConflict:
+    """Audit I3: copies with one text and different grades kept the longest text's grade, silently."""
+
+    def test_conflict_prefers_complete_then_earliest_page_and_is_flagged(self):
+        df = _make_df(["Use drug X.", "Use drug X.", "Use drug X."],
+                      classes=["Weak For", "Strong For", ""], loes=["Low", "High", "High"])
+        df["page"] = [9, 4, 2]
+        out = deduplicate_recommendations(df, grade_axes=_axes)
+        assert len(out) == 1
+        row = out.iloc[0]
+        assert (row["class"], row["LOE"], row["page"]) == ("Strong For", "High", 2)
+        assert bool(row["grade_conflict"]) is True
+
+    def test_compatible_copies_not_flagged(self):
+        df = _make_df(["Use drug X.", "Use drug X."], classes=["Strong For", ""], loes=["High", ""])
+        df["page"] = [3, 1]
+        out = deduplicate_recommendations(df, grade_axes=_axes)
+        assert (out.iloc[0]["class"], bool(out.iloc[0]["grade_conflict"])) == ("Strong For", False)
+
+    def test_without_grade_axes_legacy_output(self):
+        df = _make_df(["Use drug X.", "Use drug X."], classes=["Weak For", "Strong For"])
+        out = deduplicate_recommendations(df)
+        assert "grade_conflict" not in out.columns and out.iloc[0]["class"] == "Weak For"
