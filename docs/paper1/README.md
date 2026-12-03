@@ -7,8 +7,8 @@ Spec: `docs/specs/m4-paper1.md`. Source: `docs/paper1/freeze.md`. Every number i
 From the repository root (relative paths in `configs/paper1.json`), no LLM or GPU needed:
 
 ```
-python -m evident --db <data root>/frozen/paper1_snapshot8_2026-10-13.sqlite \
-  publish --snapshot 8 --package out/paper_drafts/paper1 --analysis-config configs/paper1.json \
+python -m evident --db <data root>/frozen/paper1_snapshot9_2026-12-03.sqlite \
+  publish --snapshot 9 --package out/paper_drafts/paper1_v3 --analysis-config configs/paper1.json \
   --heldout-labels <data root>/intensive_care_medicine_heldout \
   [--draft-template docs/paper1/draft.md.j2]
 ```
@@ -22,13 +22,13 @@ python -m evident --db <data root>/frozen/paper1_snapshot8_2026-10-13.sqlite \
   - a guideline lacks an active run, its recommendations or its PDF hash, or the edition count differs;
   - the held-out labels are incomplete or include other DOIs;
   - `--package DIR` exists and is neither empty nor a previous package (the swap deletes it).
-- Also rewrites `out/tables`, `out/figures` and `out/dashboard` from the frozen source; package and outputs are both staged before either is replaced, so a failure leaves both previous versions.
+- Also rewrites `out/tables`, `out/figures` and `out/dashboard` from the frozen source (they serve the live release: back them up and restore them afterwards); package and outputs are both staged before either is replaced, so a failure leaves both previous versions.
 - Captions and dashboard there show the development validation rescored after duplicate removal, as in `validation_development.json`; a plain `publish` shows the stored score, without duplicate removal, matching its own tables.
 - Held-out scoring loads BioLORD on CPU at the runs' embedding revision (same similarities on any machine).
-- Duplicate removal recomputes the screen with that BioLORD and applies the frozen verdicts (`corpus/dedup/paper1_verdicts.csv`, from `scripts/paper1_dedup_adjudicate.py`); a screened pair without a verdict fails the run.
+- Duplicate removal recomputes the screen with that BioLORD and applies the frozen verdicts (`corpus/dedup/paper1_s9_verdicts.csv`, from the live ledger by `scripts/paper1_rebase.py`); a screened pair without a verdict fails the run.
 - A rerun gives byte-identical files; compare against `analysis_manifest.json` → `outputs`.
 
-## Files (`out/paper_drafts/paper1/`)
+## Files (`out/paper_drafts/paper1_v3/`)
 
 | File | Content |
 |------|---------|
