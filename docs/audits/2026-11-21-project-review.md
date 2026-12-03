@@ -143,6 +143,8 @@ Simulated: nothing extracted for the 3 largest guidelines → PASS.
 - New finding: fragments persist (#4, #12 noted by the reviewer as partial recommendations).
 - Labelling rule: same meaning with one copy more detailed counts as "same".
 - Most pairs were easy, but an LLM labeller would make the check circular again; the human label stays.
+- Snapshot 9 package (final groups vs reviewer): 18/29; all 10 sampled grade-blocked pairs are one
+  recommendation. Decision: keep the equal-grade rule, report the double counting as a limitation.
 
 ### I8. Version hash covers neither code nor prompt text — verified (code)
 `evident/extraction.py:173` hashes config and artifacts; `prompt_version` is a label. Snapshot 8 mixes

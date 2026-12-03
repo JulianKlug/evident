@@ -76,7 +76,7 @@ fixes (parser, extractor dedup); same 85 guidelines, model and search cutoff.
 | `corpus/manifest.csv` | `a1c4e8e0…`: ERC-ESICM 2025 names the 2022 edition it supersedes (`e7125a1`); counts unchanged |
 | Duplicate verdicts | `corpus/dedup/paper1_s9_verdicts.csv`, 1280 screened pairs, from the live ledger by `scripts/paper1_rebase.py` |
 | Human check | `audit/human_final_sample.csv` + `human_final_key_s9.csv`: 29 of the 30 reviewed pairs; pair 12 (two fragments) no longer extracted |
-| Package | `out/paper_drafts/paper1_v3`, code `a724a41`, template `45b666fc…`; manifest SHA-256 `709e9877479d82990c5da4c6df12d7501a78d6955141e895dfd65f6855991aa4`, two runs byte-identical, DB hash unchanged; copy in `<data root>/frozen/paper1_package_2026-12-03` |
+| Package | `out/paper_drafts/paper1_v3`, code `a724a41`, template `b6548cd4…`; manifest SHA-256 `f33ffee7371287ee0c4455be5f31fece60f88e7e3edc2d03fdec63fdb3c77f9a`, two runs byte-identical, DB hash unchanged; copy in `<data root>/frozen/paper1_package_2026-12-03` |
 
 Row ordinals shifted with the parser fix, so verdicts and reviewed pairs are matched by text. The live
 ledger holds a second verdict for 212 re-judged text pairs; they disagree once.
@@ -95,3 +95,7 @@ ledger holds a second verdict for 212 re-judged text pairs; they disagree once.
 Human check: judged distinct 10/10, merged 8/9 (one wrong merge), kept apart for differing grades 0/10.
 The judges' verdicts agree with the reviewer on 27 of 29; the 10 misses are pairs both judges and the
 reviewer call one recommendation, kept apart by the equal-grade rule, so counted twice in the tables.
+
+Decision (2026-12-03): keep the equal-grade rule; merging would mean choosing one of two conflicting
+grades. The draft reports the double counting (40 grade-blocked pairs; the reviewer read 10 of 10 sampled as
+one recommendation) as a limitation.
