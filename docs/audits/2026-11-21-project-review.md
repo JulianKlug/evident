@@ -9,7 +9,7 @@ Status column: **verified** = re-checked against the code or `out/evident.sqlite
 
 Tests: `pytest tests -m "not slow"` → 1235 passed, 8 deselected. None of the bugs below is covered.
 
-## Status (2026-12-01, branch `audit-fixes`)
+## Status (2026-12-03, branch `audit-fixes`)
 
 | Item | Status | Commit / note |
 |---|---|---|
@@ -21,8 +21,8 @@ Tests: `pytest tests -m "not slow"` → 1235 passed, 8 deselected. None of the b
 | I6 gate overwritten | fixed; live DB re-validated (pass vs 5) | `4c238a4`; backup `artifacts/backups/evident-2026-12-01-0907.sqlite` |
 | I7 circular human check | fixed; 30 pairs labelled: 2/30 disagree (95% CI 0.8–22.1%) | `ac79eea`, `10ec036`; `score-final`; see I7 result |
 | I8 version hash | fixed (v3 `code_hash: on`) | `e400008` |
-| I9 draft wording | edited locally | `docs/paper1/draft.md.j2` is gitignored; gate/report row mismatch disclosed, not changed |
-| I10 minor | partly fixed | `21ed12f`, `4c238a4`; sentinel fixed in join mode only; match margin and trend cells left (no current impact) |
+| I9 draft wording | fixed in draft; gate/report mismatch disclosed in Methods | `docs/paper1/draft.md.j2` is gitignored, so the fix is not versioned |
+| I10 minor | closed: 5 fixed, 2 won't fix | `21ed12f`, `4c238a4`; see I10 table |
 | R1–R5 | decided, roadmap updated | `bcf6b83` |
 | Replay tool | added | `52ccea0`; `snapshot --replay-from` |
 
@@ -169,13 +169,13 @@ Simulated: nothing extracted for the 3 largest guidelines → PASS.
 ### I10. Minor
 | Issue | Status | Fix |
 |---|---|---|
-| Bare `pytest` fails at collection on `similarity_evaluation/angle_test.py` | verified | `testpaths = tests` in `pytest.ini` |
-| "Latest published" ordered by id, not `published_at` (`store.py:426`) | reported | order by `published_at` |
-| `"no recommendations found"` anywhere in a response drops the chunk (`response_parser.py:55`); 0 cases in snapshot 8 | verified (code) | match only when it is the whole response |
-| Stale validation numbers after `add --force` when no duplicates are removed (`pipeline.py:1042`) | reported | always rescore |
-| Match threshold 0.65 does not separate sibling recommendations (`validation.py:46`); no current impact | reported | require grade agreement or a margin over the second-best match |
-| Trend figure draws lines through cells of n=2, no uncertainty (`publishing.py:514`) | reported | suppress or mark small cells |
-| Legacy confusion matrix transposed (`evaluation/metrics.py:50`); not in the paper path | reported | fix or delete with the legacy benchmark |
+| Bare `pytest` fails at collection on `similarity_evaluation/angle_test.py` | fixed `21ed12f` | `testpaths = tests` in `pytest.ini` |
+| "Latest published" ordered by id, not `published_at` (`store.py:426`) | fixed `4c238a4` | order by `published_at` |
+| `"no recommendations found"` anywhere in a response drops the chunk (`response_parser.py:55`); 0 cases in snapshot 8 | won't fix: v3 join mode matches the whole response only; legacy mode kept for replay of v1/v2 | match only when it is the whole response |
+| Stale validation numbers after `add --force` when no duplicates are removed (`pipeline.py:1042`) | fixed `21ed12f` | always rescore |
+| Match threshold 0.65 does not separate sibling recommendations (`validation.py:46`); no current impact | won't fix now: revisit with the sealed validation set (R4) | require grade agreement or a margin over the second-best match |
+| Trend figure draws lines through cells of n=2, no uncertainty (`publishing.py:514`) | fixed before the audit (`152758e`): marker area ∝ n graded | suppress or mark small cells |
+| Legacy confusion matrix transposed (`evaluation/metrics.py:50`); not in the paper path | fixed `21ed12f` | fix or delete with the legacy benchmark |
 
 ## Roadmap
 
