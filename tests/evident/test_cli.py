@@ -269,14 +269,14 @@ def test_tree_state_from_git_status(monkeypatch):
 
 
 def test_repo_paper1_config_matches_the_freeze():
-    """docs/paper1/freeze.md: snapshot 8, 85 guidelines, 75 current, three prespecified SCCM DOIs."""
+    """docs/paper1/freeze.md: snapshot 9, 85 guidelines, 75 current, three prespecified SCCM DOIs."""
     with open(_PAPER1) as f:
         cfg = cli.AnalysisConfig.from_json(f.read())
-    assert (cfg.snapshot_id, cfg.n_guidelines, cfg.n_current, cfg.search_cutoff) == (8, 85, 75, "2026-10-04")
+    assert (cfg.snapshot_id, cfg.n_guidelines, cfg.n_current, cfg.search_cutoff) == (9, 85, 75, "2026-10-04")
     assert (cfg.bootstrap_n, cfg.bootstrap_seed) == (2000, 0)
     assert cfg.heldout_dois == ("10.1097/ccm.0000000000002533", "10.1097/ccm.0000000000006551",
                                 "10.1097/pcc.0000000000003914")
-    assert cfg.db_sha256 == "145ae06aab900753313fa9df79c91aa28bc4a32d836506b0ce78c2dd3b573bc0"
+    assert cfg.db_sha256 == "adf9d153d19a84a7597e25903cb51bde82be4db6af1bd03985e8e7d171e070f3"
     assert cfg.heldout_labels_sha256 == {  # freeze.md, labels of 2026-10-19
         "10.1097_ccm.0000000000002533.xlsx": "113466fb6392049784829b81cd2f26a4136f00fe8f6a5b998bc9ae8011d0dc7f",
         "10.1097_ccm.0000000000006551.xlsx": "7fee54aa6c5fa5382779eceef928335fe4b10803c667c594fc70fdbba2fdd58f",

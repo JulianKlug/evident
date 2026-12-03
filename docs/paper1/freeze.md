@@ -64,3 +64,38 @@ Removed 177 statements (ACP 4, ESICM 52, SCCM 121; 130 graded in current edition
 ## M4 archive (2026-10-25)
 
 `<data root>/frozen/paper1_package_2026-10-25/` (read-only): the package from code `5457ccb`, `analysis_manifest.json` SHA-256 `a6e6baa4ac518e7a8b6ee532475ac874d56b3acaed06635c9d64deaf508caa98`, its build log and the full test log (734 passed). Adds the model specification (`extraction_prompt.md`, reproducing the stored prompt hashes; `few_shot_examples.json`; `dedup_judge_prompt.md`) and Table S2; tables unchanged since the human-check package. `draft.md` in it is the private draft.
+
+## Snapshot 9 rebuild (2026-12-03)
+
+Snapshot 9 (extractor v3 `7cf33388bf46`, prompt v0) replays snapshot 8's stored responses with the audit
+fixes (parser, extractor dedup); same 85 guidelines, model and search cutoff.
+
+| Item | Value |
+|------|-------|
+| Frozen DB | `<data root>/frozen/paper1_snapshot9_2026-12-03.sqlite`, SHA-256 `adf9d153d19a84a7597e25903cb51bde82be4db6af1bd03985e8e7d171e070f3` |
+| `corpus/manifest.csv` | `a1c4e8e0…`: ERC-ESICM 2025 names the 2022 edition it supersedes (`e7125a1`); counts unchanged |
+| Duplicate verdicts | `corpus/dedup/paper1_s9_verdicts.csv`, 1280 screened pairs, from the live ledger by `scripts/paper1_rebase.py` |
+| Human check | `audit/human_final_sample.csv` + `human_final_key_s9.csv`: 29 of the 30 reviewed pairs; pair 12 (two fragments) no longer extracted |
+| Package | `out/paper_drafts/paper1_v3`, code `a724a41`, template `b6548cd4…`; manifest SHA-256 `f33ffee7371287ee0c4455be5f31fece60f88e7e3edc2d03fdec63fdb3c77f9a`, two runs byte-identical, DB hash unchanged; copy in `<data root>/frozen/paper1_package_2026-12-03` |
+
+Row ordinals shifted with the parser fix, so verdicts and reviewed pairs are matched by text. The live
+ledger holds a second verdict for 212 re-judged text pairs; they disagree once.
+
+| Current editions | Snapshot 8 (`paper1_v2`) | Snapshot 9 |
+|---|---|---|
+| Graded, ALL | 1191 | 1182 |
+| Strong, ALL | 26.3% | 25.9% |
+| Against, ALL | 18.1% | 18.2% |
+| High/moderate, ALL | 27.2% | 26.9% |
+| Statements removed as duplicates | 140 | 144 |
+| Development F1 / combined | 0.958 / 0.935 | 0.948 / 0.913 |
+| Held-out F1 | 0.967 | 0.967 |
+| Human check, final groups vs reviewer | 15/15 (old sample and rule) | 18/29 |
+
+Human check: judged distinct 10/10, merged 8/9 (one wrong merge), kept apart for differing grades 0/10.
+The judges' verdicts agree with the reviewer on 27 of 29; the 10 misses are pairs both judges and the
+reviewer call one recommendation, kept apart by the equal-grade rule, so counted twice in the tables.
+
+Decision (2026-12-03): keep the equal-grade rule; merging would mean choosing one of two conflicting
+grades. The draft reports the double counting (40 grade-blocked pairs; the reviewer read 10 of 10 sampled as
+one recommendation) as a limitation.
