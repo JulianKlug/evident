@@ -1,0 +1,30 @@
+id,stratum,doi,ordinal_a,ordinal_b,verdict
+1,judged distinct,10.1007/s00134-020-06283-0,3,25,distinct
+2,"judged duplicate, grades differ, kept",10.1097/ccm.0000000000002027,20,22,duplicate
+3,judged distinct,10.1097/ccm.0000000000003299,7,14,distinct
+4,merged,10.1007/s00134-023-07050-7,2,4,duplicate
+5,"judged duplicate, grades differ, kept",10.1007/s00134-025-08137-z,9,27,duplicate
+6,merged,10.1097/pcc.0000000000002873,24,25,duplicate
+7,judged distinct,10.1097/ccm.0000000000002255,43,89,distinct
+8,merged,10.1097/pcc.0000000000003927,28,67,duplicate
+9,merged,10.1097/ccm.0000000000004363,41,52,duplicate
+10,merged,10.1007/s00134-020-05948-0,3,4,duplicate
+11,"judged duplicate, grades differ, kept",10.1097/ccm.0000000000002169,18,40,duplicate
+13,merged,10.1097/pcc.0000000000003914,1,2,duplicate
+14,judged distinct,10.1007/s00134-016-4665-0,17,18,distinct
+15,judged distinct,10.1007/s00134-016-4665-0,23,24,distinct
+16,merged,10.1007/s00134-020-05948-0,18,19,duplicate
+17,judged distinct,10.1097/pcc.0000000000002198,26,32,distinct
+18,"judged duplicate, grades differ, kept",10.1097/ccm.0000000000002027,13,14,duplicate
+19,judged distinct,10.1097/ccm.0000000000005337,2,27,distinct
+20,"judged duplicate, grades differ, kept",10.1007/s00134-016-4602-2,1,5,duplicate
+21,judged distinct,10.1007/s00134-016-4665-0,19,28,distinct
+22,"judged duplicate, grades differ, kept",10.1007/s00134-016-4415-3,3,6,duplicate
+23,"judged duplicate, grades differ, kept",10.1097/ccm.0000000000002169,19,26,duplicate
+24,"judged duplicate, grades differ, kept",10.1007/s12028-026-02601-4,36,37,duplicate
+25,judged distinct,10.1007/s00134-016-4665-0,25,28,distinct
+26,merged,10.1097/pcc.0000000000001134,0,7,duplicate
+27,"judged duplicate, grades differ, kept",10.1097/ccm.0000000000002169,6,8,duplicate
+28,merged,10.1007/s12028-015-0222-x,16,35,duplicate
+29,judged distinct,10.1097/ccm.0000000000006530,3,4,distinct
+30,"judged duplicate, grades differ, kept",10.1097/ccm.0000000000002169,3,9,duplicate
