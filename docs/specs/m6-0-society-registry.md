@@ -1,6 +1,6 @@
 # Spec: M6.0 — Society registry and grading-system gold set
 
-**Status:** Not started
+**Status:** In progress (registry and loader done; gold set next)
 **Sources of truth:** `docs/roadmap.md` (M6), survey workbook
 `/mnt/data1/klug/datasets/evidence_extraction/society_grading_systems_summary.xlsx`, society list
 `/mnt/data1/klug/datasets/evidence_extraction/societies_by_discipline.xlsx`.

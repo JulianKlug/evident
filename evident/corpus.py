@@ -10,6 +10,8 @@
     corpus/themes/assignments.csv ──load_theme_assignments──▶ {rec key: theme} (frozen, for the theme figure)
 
     corpus/search.json ──load_search_window──▶ SearchWindow (start, cutoff), written by scripts/search_guidelines.py
+
+    corpus/societies.csv ──load_societies──▶ [Society] (M6 registry: who discovery covers, names to search)
 """
 
 from __future__ import annotations
@@ -46,6 +48,13 @@ _JOINT_SEPARATOR = ";"
 _SEARCH_KEYS = ("start", "cutoff")  # corpus/search.json, ISO dates
 
 _THEME_COLUMNS = ("key", "doi", "society", "method", "phrase", "theme")
+_SOCIETY_COLUMNS = ("society", "name", "name_variants", "discipline", "subdiscipline", "region", "guidelines_url",
+                    "in_scope", "scope_reason", "also_in")
+_SOCIETY_CODE_PATTERN = re.compile(r"^[A-Za-z0-9-]+$")  # e.g. ESC, ASA-Stroke
+_VARIANT_SEPARATOR = "|"
+_YES, _NO = "yes", "no"
+_URL_PREFIX = "http"
+
 _CANDIDATE_COLUMNS = ("doi", "society", "year", "title", "journal", "pmid", "source", "decision", "reason",
                       "duplicate_of")
 
@@ -64,6 +73,12 @@ class ExclusionReason(str, Enum):
     DUPLICATE_PUBLICATION = "duplicate_publication"  # second journal copy; duplicate_of names the kept one
     OUT_OF_RANGE = "out_of_range"                    # first online before 2016
     PDF_UNAVAILABLE = "pdf_unavailable"              # no PDF after fetch and a manual attempt
+
+
+class ScopeReason(str, Enum):
+    NO_GUIDELINES = "no_guidelines"  # methods body or portal, e.g. GIN, AGREE
+    ENDORSES_ONLY = "endorses_only"  # only endorses other bodies' guidelines, e.g. WSS → AASM
+    NOT_CLINICAL = "not_clinical"    # research or standards body without clinical recommendations
 
 
 class ManifestError(ValueError):
@@ -99,6 +114,21 @@ class Candidate:
     reason: Optional[ExclusionReason]
     duplicate_of: Optional[str]
     source: str = ""  # search query that found it first, e.g. "pubmed_broad"
+    line: int = 0
+
+
+@dataclass(frozen=True)
+class Society:
+    code: str  # e.g. "ASA-Stroke"
+    name: str
+    name_variants: tuple[str, ...]  # other names discovery searches for
+    discipline: str
+    subdiscipline: str
+    region: str
+    guidelines_url: str
+    in_scope: bool
+    scope_reason: Optional[ScopeReason]  # set exactly when out of scope
+    also_in: str  # second discipline of a cross-listed society, e.g. ERAS: Surgery
     line: int = 0
 
 
@@ -188,6 +218,33 @@ def load_theme_assignments(path: str) -> dict[str, str]:
     if problems:
         raise ManifestError(problems)
     return out
+
+
+def load_societies(path: str) -> list[Society]:
+    """The M6 society registry; unique codes, in_scope yes/no, a reason exactly when out of scope."""
+    with open(path, newline="", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        missing = [c for c in _SOCIETY_COLUMNS if c not in (reader.fieldnames or [])]
+        if missing:
+            raise ManifestError([f"line 1: missing column(s) {', '.join(missing)}"])
+        rows = list(reader)
+
+    problems: list[str] = []
+    societies: list[Society] = []
+    first_line: dict[str, int] = {}
+    for line, row in enumerate(rows, start=_FIRST_DATA_LINE):
+        society = _parse_society(row, line, problems)
+        if society is None:
+            continue
+        if society.code in first_line:
+            problems.append(f"line {line}: duplicate society {society.code} (first on line {first_line[society.code]})")
+            continue
+        first_line[society.code] = line
+        societies.append(society)
+
+    if problems:
+        raise ManifestError(problems)
+    return societies
 
 
 def load_search_window(path: str) -> SearchWindow:
@@ -361,6 +418,39 @@ def _parse_candidate(row: dict, line: int, problems: list[str]) -> Optional[Cand
     return Candidate(doi=doi, society=value("society"), year=_parse_year(value("year")), title=value("title"),
                      decision=decision, reason=reason, duplicate_of=duplicate_of, source=value("source"),
                      line=line)
+
+
+def _parse_society(row: dict, line: int, problems: list[str]) -> Optional[Society]:
+    def value(column: str) -> str:
+        return (row.get(column) or "").strip()
+
+    n_before = len(problems)
+    code, scope, reason_raw = value("society"), value("in_scope"), value("scope_reason")
+    if not _SOCIETY_CODE_PATTERN.match(code):
+        problems.append(f"line {line}: invalid society code '{code}'")
+    if not value("name"):
+        problems.append(f"line {line}: empty name")
+    if not value("guidelines_url").startswith(_URL_PREFIX):
+        problems.append(f"line {line}: guidelines_url must start with {_URL_PREFIX}")
+
+    # Out of scope needs a known reason; in scope has none
+    reason = _parse_enum(ScopeReason, reason_raw) if reason_raw else None
+    if scope not in (_YES, _NO):
+        problems.append(f"line {line}: in_scope must be {_YES} or {_NO}")
+    elif reason_raw and reason is None:
+        problems.append(f"line {line}: unknown scope_reason '{reason_raw}'")
+    elif scope == _NO and not reason_raw:
+        problems.append(f"line {line}: in_scope={_NO} needs scope_reason")
+    elif scope == _YES and reason_raw:
+        problems.append(f"line {line}: scope_reason only with in_scope={_NO}")
+
+    if len(problems) > n_before:
+        return None
+    variants = tuple(v.strip() for v in value("name_variants").split(_VARIANT_SEPARATOR) if v.strip())
+    return Society(code=code, name=value("name"), name_variants=variants, discipline=value("discipline"),
+                   subdiscipline=value("subdiscipline"), region=value("region"),
+                   guidelines_url=value("guidelines_url"), in_scope=scope == _YES, scope_reason=reason,
+                   also_in=value("also_in"), line=line)
 
 
 def _parse_enum(enum, raw: str):
