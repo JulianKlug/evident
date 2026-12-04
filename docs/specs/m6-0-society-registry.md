@@ -82,6 +82,8 @@ contrasts (§5 there). A society's family is a derived view (its guidelines' fam
 
 ### 4.3a Labelling: machines check, a human judges what they cannot settle
 
+Build procedure: `docs/specs/m6-0-gold-set.md`.
+
 ```
 survey guideline per in-scope society
    │  full text: local PDF (214), else open-access fetch
