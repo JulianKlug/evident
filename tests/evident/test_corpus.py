@@ -1,5 +1,6 @@
 """Tests for evident.corpus: manifest validation, current editions, store sync."""
 
+import csv
 import os
 from datetime import date
 
@@ -9,11 +10,14 @@ from evident.corpus import (
     CandidateDecision,
     ExclusionReason,
     ManifestError,
+    Scope,
+    ScopeReason,
     check_candidates,
     current_editions,
     load_candidates,
     load_manifest,
     load_search_window,
+    load_societies,
     load_theme_assignments,
     sync_to_store,
 )
@@ -24,6 +28,7 @@ _REPO_MANIFEST = os.path.join(os.path.dirname(__file__), "..", "..", "corpus", "
 _REPO_CANDIDATES = os.path.join(os.path.dirname(__file__), "..", "..", "corpus", "candidates.csv")
 _REPO_THEMES = os.path.join(os.path.dirname(__file__), "..", "..", "corpus", "themes", "assignments.csv")
 _REPO_SEARCH = os.path.join(os.path.dirname(__file__), "..", "..", "corpus", "search.json")
+_REPO_SOCIETIES = os.path.join(os.path.dirname(__file__), "..", "..", "corpus", "societies.csv")
 _N_REPO_GUIDELINES = 85
 _HEADER = "doi,society,year,title,topic_id,supersedes_doi,grading_family,pdf_filename"
 _SCALES_HEADER = _HEADER + ",strength_scale,evidence_scale"
@@ -310,3 +315,85 @@ class TestSearchWindow:
             path.write_text(body)
         with pytest.raises(ManifestError, match="search window"):
             load_search_window(str(path))
+
+
+_REPO_SURVEY = os.path.join(os.path.dirname(__file__), "..", "..", "corpus", "grading", "society_grading_survey.csv")
+_SURVEY_ALIASES = {"SSC"}  # survey row merged into SCCM in the registry (one owner per guideline)
+_D12_EXCLUDED = "Excluded"  # survey inclusion value, e.g. "Excluded (D12, 2026-11-19)"
+_SOCIETY_HEADER = ("society,name,name_variants,discipline,subdiscipline,region,guidelines_url,in_scope,scope_reason,"
+                   "scope_note,also_in")
+_ESC = "ESC,European Society of Cardiology,,Cardiology,,Europe,https://www.escardio.org,yes,,,"
+
+
+def _societies(tmp_path, *rows, header=_SOCIETY_HEADER):
+    path = tmp_path / "societies.csv"
+    path.write_text("\n".join([header, *rows]) + "\n")
+    return str(path)
+
+
+class TestLoadSocieties:
+    def test_fields_parse(self, tmp_path):
+        path = _societies(tmp_path, _ESC,
+                          "GIN,Guidelines International Network,G-I-N|GIN network,Guideline methodology,,"
+                          "International,https://g-i-n.net,no,no_guidelines,D12,Surgery",
+                          "NICE,National Institute for Health and Care Excellence,,National guideline bodies,,"
+                          "Europe,https://www.nice.org.uk,pending,,roadmap exception")
+
+        esc, gin, nice = load_societies(path)
+
+        assert (esc.code, esc.scope, esc.scope_reason, esc.name_variants) == ("ESC", Scope.YES, None, ())
+        assert (gin.scope, gin.scope_reason, gin.scope_note) == (Scope.NO, ScopeReason.NO_GUIDELINES, "D12")
+        assert (gin.name_variants, gin.also_in) == (("G-I-N", "GIN network"), "Surgery")
+        assert (nice.scope, nice.scope_reason) == (Scope.PENDING, None)
+
+    @pytest.mark.parametrize("row, problem", [
+        (_ESC, "line 3: duplicate society ESC (first on line 2)"),
+        (_ESC.replace("ESC,", "E SC,", 1), "line 3: invalid society code 'E SC'"),
+        (_ESC.replace(",yes,", ",maybe,"), "line 3: in_scope must be one of yes, no, pending"),
+        (_ESC.replace(",yes,,", ",no,,x"), "line 3: in_scope=no needs scope_reason"),
+        (_ESC.replace(",yes,,,", ",no,busy,x,"), "line 3: unknown scope_reason 'busy'"),
+        (_ESC.replace(",yes,,,", ",yes,no_guidelines,x,"), "line 3: scope_reason only with in_scope=no"),
+        (_ESC.replace(",yes,,,", ",no,no_guidelines,,"), "line 3: in_scope=no needs scope_note"),
+        (_ESC.replace(",yes,,,", ",pending,,,"), "line 3: in_scope=pending needs scope_note"),
+        (_ESC.replace("https://www.escardio.org", "escardio.org"), "line 3: invalid guidelines_url 'escardio.org'"),
+        (_ESC.replace("https://www.escardio.org", "https://"), "line 3: invalid guidelines_url 'https://'"),
+        (_ESC.replace("European Society of Cardiology", ""), "line 3: empty name"),
+        (_ESC.replace(",Cardiology,,", ",,,"), "line 3: empty discipline"),
+        (_ESC.replace("Europe", "Mars"), "line 3: region must be one of Europe, International, USA"),
+    ])
+    def test_problems(self, tmp_path, row, problem):
+        with pytest.raises(ManifestError) as err:
+            load_societies(_societies(tmp_path, _ESC, row))
+        assert problem in err.value.problems
+
+    def test_a_name_belongs_to_one_society(self, tmp_path):
+        # "ACCP": American College of Clinical Pharmacology, and a variant of CHEST (American College of Chest Physicians)
+        accp = "ACCP,American College of Clinical Pharmacology,,Clinical pharmacology,,USA,https://accp1.org,yes,,,"
+        chest = "CHEST,American College of Chest Physicians,ACCP,Pneumology,,USA,https://chestnet.org,yes,,,"
+
+        with pytest.raises(ManifestError) as err:
+            load_societies(_societies(tmp_path, accp, chest))
+
+        assert err.value.problems == ["line 3: name 'ACCP' also names ACCP (line 2)"]
+
+    def test_needs_every_column(self, tmp_path):
+        with pytest.raises(ManifestError, match="missing column"):
+            load_societies(_societies(tmp_path, "ESC,x", header="society,name"))
+
+    def test_repo_registry_covers_the_manifest(self):
+        codes = {s.code for s in load_societies(_REPO_SOCIETIES)}
+        entries = load_manifest(_REPO_MANIFEST)
+        assert {e.society for e in entries} | {j for e in entries for j in e.joint_with} <= codes
+
+    def test_repo_registry_departs_from_the_survey_only_with_a_note(self):
+        # The survey is the migration source, not the authority: no survey society disappears, and an added
+        # society or a reversed D12 exclusion carries a scope_note
+        with open(_REPO_SURVEY, newline="", encoding="utf-8") as f:
+            survey = {r["society"]: r["inclusion"] for r in csv.DictReader(f)}
+        societies = load_societies(_REPO_SOCIETIES)
+
+        assert set(survey) - _SURVEY_ALIASES <= {s.code for s in societies}
+        undocumented = [s.code for s in societies
+                        if (s.code not in survey or survey[s.code].startswith(_D12_EXCLUDED) and s.scope != Scope.NO)
+                        and not s.scope_note]
+        assert undocumented == []

@@ -55,10 +55,20 @@ corpus/societies.csv ──▶ search adapters ──▶ candidates (deduped by 
   - `PubMedSource`: the existing three query shapes, generated from `societies.csv` (name, variants, journal)
     instead of hard-coded per society.
   - `EuropePmcSource`: title/author/affiliation queries from the survey prototype.
-  - Site adapters, one per society that publishes only on its own site. Start with AWMF, NICE, SIGN; add others
+  - Site adapters, one per society that publishes only on its own site. Start with AWMF, WHO, SIGN; add others
     when a society has no journal output.
 - Acronyms count only in titles and only when ≥3 letters, as in the survey. Authors/affiliations match full names.
 - Candidate rows keep `source` and add `society_match` (`title` / `author` / `affiliation`).
+
+### 4.1a Registry hand-off (M6.0 PR review, 2026-12-04)
+
+- Searched: societies with `in_scope = yes` only; `pending` is never searched as if included.
+- Replace the hard-coded `_KNOWN_SOCIETIES` whitelist in `evident/corpus.py` with the registry's codes
+  (manifest `society` and `joint_with` must exist in `corpus/societies.csv`).
+- DOI deduplication keeps every matched society: the merged candidate lists all of them, and triage records the
+  lead (`society`) and the others (`joint_with`), as the manifest does for SSC (SCCM lead, ESICM joint).
+- Website-only guidelines without a DOI (WHO, AWMF, society sites) are eligible: candidates and manifest accept a
+  stable URL identifier where no DOI exists.
 
 ### 4.2 Triage support
 
