@@ -1,6 +1,6 @@
 # Spec: M6.0 — Society registry and grading-system gold set
 
-**Status:** In progress (registry and loader done; gold set next)
+**Status:** In progress (registry and `load_societies` done; gold set and `load_society_grading` next)
 **Sources of truth:** `docs/roadmap.md` (M6), survey workbook
 `/mnt/data1/klug/datasets/evidence_extraction/society_grading_systems_summary.xlsx`, society list
 `/mnt/data1/klug/datasets/evidence_extraction/societies_by_discipline.xlsx`.
@@ -53,8 +53,9 @@ derived view, not the source).
 | `name`, `name_variants` | `|`-separated variants, used by discovery |
 | `discipline`, `subdiscipline`, `region` | As in the workbook |
 | `guidelines_url` | Society's guideline index |
-| `in_scope` | `yes` / `no` |
-| `scope_reason` | Required when `in_scope=no`, see §4.3 |
+| `in_scope` | `yes` / `no` / `pending`: whether M6.1 discovery searches the society. Graded-analysis eligibility stays per guideline (D10, D11) |
+| `scope_reason` | Required exactly when `in_scope=no`, see §4.3 |
+| `scope_note` | Source of the decision (e.g. `D12 (2026-11-19): consensus only`); required unless `yes` |
 
 Cross-listed societies keep one row; `discipline` takes the first listing, the second goes to a
 `also_in` column.
@@ -85,6 +86,17 @@ Review every row with `needs_review = TRUE`, every disagreement with the prior c
 `confidence = low`. A row is verified only when the reviewer opened the reference and saw the grading
 definitions (methods section, table, or methodology manual).
 
+Scope starts from earlier decisions, never silently changes them (registry PR review, 2026-12-04):
+
+- survey `Included` → `yes`; survey `Excluded (D12, 2026-11-19)` → `no` (`no_guidelines` or `not_graded`);
+- M6.0 decisions override the survey, each with its note: AGREE, Cochrane, GRADE Working Group, WSS → `no`;
+  roadmap exceptions NICE (no graded strength) and NCCN (D7 categories) → `no`, WHO and AWMF (English only) → `yes`;
+- one owner per name: an alias row merges into its owner (SSC → SCCM, as the manifest attributes SSC guidelines:
+  SCCM lead, ESICM joint); a variant that is another society's code is dropped (CHEST "ACCP", ESPRad "ESPR").
+  The loader rejects a code, name or variant naming two societies.
+
+Result: 388 societies, 345 `yes`, 43 `no`. Further changes are edits to the CSV with a `scope_note`.
+
 Set `in_scope = no` with a reason for:
 
 | Reason | Examples from the survey |
@@ -92,6 +104,7 @@ Set `in_scope = no` with a reason for:
 | `no_guidelines` | GIN, AGREE (methods bodies), FMH-GL (portal) |
 | `endorses_only` | Societies that only endorse other bodies' guidelines (e.g. WSS → AASM) |
 | `not_clinical` | Research or standards bodies without clinical recommendations |
+| `not_graded` | Consensus only (D12), or no graded strength (NICE, NCCN) |
 
 ### 4.4 Loader
 
@@ -102,7 +115,7 @@ values, required reference for verified rows.
 ## 5. Tests
 
 - Loader tests: duplicate code, unknown FK, unknown family, missing reason for out-of-scope.
-- Parity test: every `society` value in `corpus/manifest.csv` exists in `societies.csv`.
+- Parity tests: every manifest `society` and `joint_with` exists in `societies.csv`; registry codes equal the survey's minus merged aliases; D12 exclusions stay out.
 
 ## 6. Exit
 

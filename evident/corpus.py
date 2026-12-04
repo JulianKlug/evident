@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from enum import Enum
 from typing import Optional
+from urllib.parse import urlparse
 
 from evident.domain import GradingFamily, Guideline, ScalePair
 from evident.grading_tables import GradingTableError, match, resolve_scales
@@ -49,11 +50,11 @@ _SEARCH_KEYS = ("start", "cutoff")  # corpus/search.json, ISO dates
 
 _THEME_COLUMNS = ("key", "doi", "society", "method", "phrase", "theme")
 _SOCIETY_COLUMNS = ("society", "name", "name_variants", "discipline", "subdiscipline", "region", "guidelines_url",
-                    "in_scope", "scope_reason", "also_in")
+                    "in_scope", "scope_reason", "scope_note", "also_in")
 _SOCIETY_CODE_PATTERN = re.compile(r"^[A-Za-z0-9-]+$")  # e.g. ESC, ASA-Stroke
 _VARIANT_SEPARATOR = "|"
-_YES, _NO = "yes", "no"
-_URL_PREFIX = "http"
+_REGIONS = ("Europe", "International", "USA")
+_URL_SCHEMES = ("http", "https")
 
 _CANDIDATE_COLUMNS = ("doi", "society", "year", "title", "journal", "pmid", "source", "decision", "reason",
                       "duplicate_of")
@@ -75,8 +76,16 @@ class ExclusionReason(str, Enum):
     PDF_UNAVAILABLE = "pdf_unavailable"              # no PDF after fetch and a manual attempt
 
 
+class Scope(str, Enum):
+    """Whether M6 discovery searches the society; graded-analysis eligibility is decided per guideline."""
+    YES = "yes"
+    NO = "no"
+    PENDING = "pending"  # not decided; never searched as if included
+
+
 class ScopeReason(str, Enum):
     NO_GUIDELINES = "no_guidelines"  # methods body or portal, e.g. GIN, AGREE
+    NOT_GRADED = "not_graded"        # consensus only, or no graded strength (e.g. NICE)
     ENDORSES_ONLY = "endorses_only"  # only endorses other bodies' guidelines, e.g. WSS → AASM
     NOT_CLINICAL = "not_clinical"    # research or standards body without clinical recommendations
 
@@ -126,8 +135,9 @@ class Society:
     subdiscipline: str
     region: str
     guidelines_url: str
-    in_scope: bool
-    scope_reason: Optional[ScopeReason]  # set exactly when out of scope
+    scope: Scope
+    scope_reason: Optional[ScopeReason]  # set exactly when Scope.NO
+    scope_note: str  # source of the decision, e.g. "D12 (2026-11-19): consensus only"; required unless Scope.YES
     also_in: str  # second discipline of a cross-listed society, e.g. ERAS: Surgery
     line: int = 0
 
@@ -221,7 +231,7 @@ def load_theme_assignments(path: str) -> dict[str, str]:
 
 
 def load_societies(path: str) -> list[Society]:
-    """The M6 society registry; unique codes, in_scope yes/no, a reason exactly when out of scope."""
+    """The M6 society registry: unique codes, one owner per name, a reason exactly when out of scope."""
     with open(path, newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
         missing = [c for c in _SOCIETY_COLUMNS if c not in (reader.fieldnames or [])]
@@ -242,6 +252,7 @@ def load_societies(path: str) -> list[Society]:
         first_line[society.code] = line
         societies.append(society)
 
+    problems.extend(_shared_name_problems(societies))
     if problems:
         raise ManifestError(problems)
     return societies
@@ -425,32 +436,51 @@ def _parse_society(row: dict, line: int, problems: list[str]) -> Optional[Societ
         return (row.get(column) or "").strip()
 
     n_before = len(problems)
-    code, scope, reason_raw = value("society"), value("in_scope"), value("scope_reason")
+    code, url, reason_raw = value("society"), value("guidelines_url"), value("scope_reason")
     if not _SOCIETY_CODE_PATTERN.match(code):
         problems.append(f"line {line}: invalid society code '{code}'")
-    if not value("name"):
-        problems.append(f"line {line}: empty name")
-    if not value("guidelines_url").startswith(_URL_PREFIX):
-        problems.append(f"line {line}: guidelines_url must start with {_URL_PREFIX}")
+    for column in ("name", "discipline"):
+        if not value(column):
+            problems.append(f"line {line}: empty {column}")
+    if value("region") not in _REGIONS:
+        problems.append(f"line {line}: region must be one of {', '.join(_REGIONS)}")
+    parsed = urlparse(url)
+    if parsed.scheme not in _URL_SCHEMES or not parsed.netloc:
+        problems.append(f"line {line}: invalid guidelines_url '{url}'")
 
-    # Out of scope needs a known reason; in scope has none
+    # Out of scope needs a known reason; every decision other than yes names its source
+    scope = _parse_enum(Scope, value("in_scope"))
     reason = _parse_enum(ScopeReason, reason_raw) if reason_raw else None
-    if scope not in (_YES, _NO):
-        problems.append(f"line {line}: in_scope must be {_YES} or {_NO}")
+    if scope is None:
+        problems.append(f"line {line}: in_scope must be one of {', '.join(s.value for s in Scope)}")
     elif reason_raw and reason is None:
         problems.append(f"line {line}: unknown scope_reason '{reason_raw}'")
-    elif scope == _NO and not reason_raw:
-        problems.append(f"line {line}: in_scope={_NO} needs scope_reason")
-    elif scope == _YES and reason_raw:
-        problems.append(f"line {line}: scope_reason only with in_scope={_NO}")
+    elif scope == Scope.NO and not reason_raw:
+        problems.append(f"line {line}: in_scope=no needs scope_reason")
+    elif scope != Scope.NO and reason_raw:
+        problems.append(f"line {line}: scope_reason only with in_scope=no")
+    elif scope != Scope.YES and not value("scope_note"):
+        problems.append(f"line {line}: in_scope={scope.value} needs scope_note")
 
     if len(problems) > n_before:
         return None
     variants = tuple(v.strip() for v in value("name_variants").split(_VARIANT_SEPARATOR) if v.strip())
     return Society(code=code, name=value("name"), name_variants=variants, discipline=value("discipline"),
-                   subdiscipline=value("subdiscipline"), region=value("region"),
-                   guidelines_url=value("guidelines_url"), in_scope=scope == _YES, scope_reason=reason,
-                   also_in=value("also_in"), line=line)
+                   subdiscipline=value("subdiscipline"), region=value("region"), guidelines_url=url, scope=scope,
+                   scope_reason=reason, scope_note=value("scope_note"), also_in=value("also_in"), line=line)
+
+
+def _shared_name_problems(societies: list[Society]) -> list[str]:
+    """A code, name or variant naming two societies would make discovery attribute a guideline to either."""
+    problems = []
+    owner: dict[str, Society] = {}
+    for s in societies:
+        for name in dict.fromkeys(n.casefold() for n in (s.code, s.name, *s.name_variants)):
+            first = owner.setdefault(name, s)
+            if first is not s:
+                shown = next(n for n in (s.code, s.name, *s.name_variants) if n.casefold() == name)
+                problems.append(f"line {s.line}: name '{shown}' also names {first.code} (line {first.line})")
+    return problems
 
 
 def _parse_enum(enum, raw: str):
