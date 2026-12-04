@@ -63,7 +63,7 @@ Cross-listed societies keep one row; `discipline` takes the first listing, the s
 
 ### 4.2 `corpus/guideline_grading.csv` (gold set)
 
-One row per guideline: the survey's guideline for each in-scope society (345). M6.2 adds its within-society
+One row per guideline: the survey's guideline for each in-scope society (347). M6.2 adds its within-society
 contrasts (§5 there). A society's family is a derived view (its guidelines' family; several → `mixed`), not stored.
 
 | Column | Notes |
