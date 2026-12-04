@@ -76,7 +76,8 @@ and the matched page.
 
 ### 3.5 Blind label
 
-- Labeller: Claude (model ID recorded per row); not qwen and not regex, which are M6.2's own methods.
+- Labeller: Claude Code subagents (§7), model ID recorded per row; not qwen and not regex, which are M6.2's
+  own methods.
 - Input: the guideline text and the closed vocabularies (`GradingFamily`, `scales.csv` keys with descriptions).
   Never the survey label or the hints.
 - Output (JSON): family, scale pair, system name, strength and evidence levels, notation example, the passage
@@ -150,10 +151,10 @@ Local, standard library only, like the duplicate review page; `scripts/gold_set.
 - At most 10% of in-scope societies `unverified`; audit passed or tier A fully reviewed.
 - Family counts in `docs/roadmap.md` M6.3 replaced by the report's.
 
-## 7. Open decisions
+## 7. Decisions (2026-12-04)
 
-- How Claude labels: Anthropic API (temperature 0, scriptable, paid per token) or Claude Code subagents (no API
-  key; less reproducible). Either way the model ID and prompt hash are recorded.
-- Unpaywall contact email (the user's, or skip Unpaywall).
-- Dev/test proportion for M6.2 (proposal: 50/50).
-- Whether a second reviewer re-judges 10% of tier B for agreement.
+- Labeller: Claude Code subagents, one guideline each, same prompt; model ID and prompt hash recorded. Less
+  reproducible than an API call at temperature 0; the audit measures the result instead.
+- Unpaywall: used, with the user's contact email passed on the command line (never committed).
+- M6.2 split: 50/50 dev/test.
+- No second reviewer for now.
