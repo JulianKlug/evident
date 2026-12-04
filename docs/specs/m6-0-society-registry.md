@@ -1,6 +1,6 @@
-# Spec: M6.0 — Society registry and grading-system gold set
+# Spec: M6.0 — Society registry and grading gold set
 
-**Status:** In progress (registry and `load_societies` done; gold set and `load_society_grading` next)
+**Status:** In progress (registry and `load_societies` done; gold set next)
 **Sources of truth:** `docs/roadmap.md` (M6), survey workbook
 `/mnt/data1/klug/datasets/evidence_extraction/society_grading_systems_summary.xlsx`, society list
 `/mnt/data1/klug/datasets/evidence_extraction/societies_by_discipline.xlsx`.
@@ -10,7 +10,8 @@
 Turn the October 2026 society survey into two versioned inputs for the rest of M6:
 
 1. a **society registry**: which bodies M6 covers, with names, acronyms and name variants;
-2. a **gold set**: the grading system each society uses, verified by a human.
+2. a **gold set**: the grading system of each society's surveyed guideline, verified (decided 2026-12-04: per
+   guideline, not per society, as detection (M6.2) and harmonization (D10) work per document).
 
 The registry drives discovery (M6.1). The gold set tests grading detection (M6.2) and orders the mapping work (M6.3).
 
@@ -60,31 +61,51 @@ derived view, not the source).
 Cross-listed societies keep one row; `discipline` takes the first listing, the second goes to a
 `also_in` column.
 
-### 4.2 `corpus/society_grading.csv` (gold set)
+### 4.2 `corpus/guideline_grading.csv` (gold set)
 
-One row per in-scope society.
+One row per guideline: the survey's guideline for each in-scope society (345). M6.2 adds its within-society
+contrasts (§5 there). A society's family is a derived view (its guidelines' family; several → `mixed`), not stored.
 
 | Column | Notes |
 |---|---|
+| `guideline_id` | DOI; a stable URL when the guideline has none |
 | `society` | FK to `societies.csv` |
-| `family` | Closed list, same values as M6.3's `GradingFamily` (which now includes `consensus_only`) plus `mixed` |
-| `strength_scale`, `evidence_scale` | Native scales (M6.3 `scales.csv` keys), e.g. `S_ESC_CLASS`, `E_ESC`; the survey's assignments are in `corpus/grading/society_grading_survey.csv` |
-| `system_name` | As the society names it |
+| `family` | Closed list, M6.3's `GradingFamily` (includes `consensus_only`) |
+| `strength_scale`, `evidence_scale` | Native scales (M6.3 `scales.csv` keys), e.g. `S_ESC_CLASS`, `E_ESC` |
+| `system_name` | As the guideline names it |
 | `strength_levels`, `evidence_levels` | `;`-separated, verbatim labels |
 | `notation_example` | e.g. `Class I, Level A` |
-| `reference_doi` or `reference_url` | Guideline or methods manual the label was verified on |
-| `verified_by`, `verified_on` | Reviewer initials, ISO date |
-| `notes` | Variation inside the society, e.g. "guidelines GRADE, consensus statements ungraded" |
+| `quote`, `page` | Passage defining the grading, verbatim from the full text |
+| `label_source` | `agreement` (tier A, §4.3a) / `human` (tier B or audit) / `unverified` |
+| `verified_by`, `verified_on` | Reviewer initials (`audit` for accepted tier A), ISO date |
+| `notes` | e.g. reason for `unverified` (no full text, paywalled), variation inside the society |
 
-`mixed` is for societies whose document types use different systems (ESC: guidelines class/level,
-clinical consensus statements ungraded; FIGO, ASBMR, ESH, EFLM). Detection runs per document anyway (M6.2);
-`mixed` tells the reviewer to expect it.
+### 4.3a Labelling: machines check, a human judges what they cannot settle
 
-### 4.3 Review rules
+```
+survey guideline per in-scope society
+   │  full text: local PDF (214), else open-access fetch
+   ├─▶ quote check: the survey quote is in the text (fuzzy string match, no LLM)
+   ├─▶ blind label: Claude reads the text without the survey label → family, scales, verbatim passage, page;
+   │               the passage must be found in the text, else the label is dropped
+   └─▶ hints only: workbook regex_family, auto_family
+           │
+           ├─ tier A: Claude = survey family, both passages found, not flagged ─▶ accepted after the audit
+           └─ tier B: everything else (disagreement, no text, flagged, consensus only) ─▶ human review page
+```
 
-Review every row with `needs_review = TRUE`, every disagreement with the prior column, and every
-`confidence = low`. A row is verified only when the reviewer opened the reference and saw the grading
-definitions (methods section, table, or methodology manual).
+- **Independence.** M6.2's detector is a regex label census plus a qwen methods reader. Neither may accept a gold
+  row: regex and qwen labels are shown as hints only. Tier A needs agreement between Claude (blind) and the
+  survey, each backed by a passage found in the text.
+- **Audit.** A human reviews 29 random tier A rows. 0 errors → tier A accepted (95% upper bound on its error
+  rate below 10%), reported with the gold set; 1 or more → all of tier A goes to review.
+- **Review page.** Local, as the duplicate review: rows grouped by proposed family, the passage with its grade
+  labels highlighted, PDF one click away. Per row: confirm, correct, or `unverified` with a reason; a group of
+  identical clear rows can be confirmed at once.
+- **Estimated load** (from the workbook: 77 flagged, 75 detector disagreements): about 120–170 tier B rows plus
+  29 audit rows, roughly 2 hours.
+
+### 4.3 Registry scope rules
 
 Scope starts from earlier decisions, never silently changes them (registry PR review, 2026-12-04):
 
@@ -110,24 +131,29 @@ Set `in_scope = no` with a reason for:
 
 ### 4.4 Loader
 
-`evident/corpus.py` gains `load_societies()` and `load_society_grading()` with the same error style as
-`load_manifest` (`ManifestError` with line-numbered problems): unique codes, FK integrity, closed family
-values, required reference for verified rows.
+`evident/corpus.py` gains `load_societies()` (done) and `load_guideline_grading()` with the same error style as
+`load_manifest` (`ManifestError` with line-numbered problems): unique `guideline_id`, FK integrity, closed family
+and scale values, a quote and page on every verified row, a reason on every `unverified` row.
 
 ## 5. Tests
 
-- Loader tests: duplicate code, unknown FK, unknown family, missing reason for out-of-scope.
+- Loader tests: duplicate code or guideline, unknown FK, unknown family, missing reason for out-of-scope or
+  `unverified`.
+- Labelling: quote check on recorded snippets; tier assignment truth table; Claude passage dropped when not in the
+  text.
 - Parity tests: every manifest `society` and `joint_with` exists in `societies.csv`; registry codes equal the survey's minus merged aliases; D12 exclusions stay out.
 
 ## 6. Exit
 
-- `societies.csv` and `society_grading.csv` in git, loaders tested.
-- Every in-scope society has a verified gold row, or a row explicitly marked `unverified` with the reason
-  (paywalled methods, no guideline located). Target: at most 10% unverified.
+- `societies.csv` and `guideline_grading.csv` in git, loaders tested.
+- Every in-scope society's surveyed guideline is `agreement` (audit passed) or `human`, or `unverified` with the
+  reason. Target: at most 10% unverified. The audit result is reported with the gold set.
 - Family counts from the gold set replace the survey's in `docs/roadmap.md` M6.3 ordering.
 
 ## 7. Open decisions
 
-- Who reviews (and whether a second reviewer samples 10% for agreement).
+- Whether a second reviewer samples 10% of tier B for agreement.
+- M6.2 must not be tuned on its test set: split the gold set (e.g. half for development, half sealed), decided in
+  M6.2.
 - Whether `consensus_only` societies stay in the registry for M6.1 discovery (needed if ungraded extraction
   returns in a later version) or are marked out of scope now.

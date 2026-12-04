@@ -155,7 +155,7 @@ M6.0, M6.1 and M6.3 can run in parallel.
 
 | Sub | Spec | Exit |
 |-----|------|------|
-| M6.0 Society registry + gold set | `docs/specs/m6-0-society-registry.md` | `corpus/societies.csv` and a human-verified grading system per society |
+| M6.0 Society registry + gold set | `docs/specs/m6-0-society-registry.md` | `corpus/societies.csv`, and a verified grading system for each in-scope society's surveyed guideline |
 | M6.1 Discovery + PDF fetch | `docs/specs/m6-1-discovery-and-fetch.md` | All guidelines per society searched; every publisher with an included guideline has a working source or a documented exclusion; coverage reported by publisher and society; supersession links suggested, human-confirmed |
 | M6.2 Grading detection | `docs/specs/m6-2-grading-detection.md` | Per-guideline family suggestion meets accuracy threshold on the gold set |
 | M6.3 Harmonization | `docs/specs/m6-3-harmonization.md` | Families covering ≥73% of graded societies mapped, tested, published; follow-up: expert-opinion flag (below) |

@@ -65,7 +65,7 @@ PDF ──▶ text (existing pdf loader, no network fallbacks)
 
 ## 5. Evaluation
 
-- Test set: one guideline per gold-set society (M6.0) with a PDF on disk, plus 30 hand-picked
+- Test set: the M6.0 gold set (one guideline per in-scope society, `corpus/guideline_grading.csv`), plus 30 hand-picked
   within-society contrasts (graded guideline vs ungraded statement from the same society).
 - Metrics: family accuracy; accuracy on `high`-confidence suggestions; recall of `consensus_only`.
 - Unit tests: census patterns per family on recorded snippets; combiner truth table; verbatim-quote check.
