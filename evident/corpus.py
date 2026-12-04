@@ -85,7 +85,7 @@ class Scope(str, Enum):
 
 class ScopeReason(str, Enum):
     NO_GUIDELINES = "no_guidelines"  # methods body or portal, e.g. GIN, AGREE
-    NOT_GRADED = "not_graded"        # consensus only, or no graded strength (e.g. NICE)
+    NOT_GRADED = "not_graded"        # consensus only (D12)
     ENDORSES_ONLY = "endorses_only"  # only endorses other bodies' guidelines, e.g. WSS → AASM
     NOT_CLINICAL = "not_clinical"    # research or standards body without clinical recommendations
 

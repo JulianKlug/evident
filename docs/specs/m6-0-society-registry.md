@@ -90,12 +90,14 @@ Scope starts from earlier decisions, never silently changes them (registry PR re
 
 - survey `Included` → `yes`; survey `Excluded (D12, 2026-11-19)` → `no` (`no_guidelines` or `not_graded`);
 - M6.0 decisions override the survey, each with its note: AGREE, Cochrane, GRADE Working Group, WSS → `no`;
-  roadmap exceptions NICE (no graded strength) and NCCN (D7 categories) → `no`, WHO and AWMF (English only) → `yes`;
+  roadmap exceptions NICE, NCCN, WHO and AWMF (English only) → `yes`. A grading system never removes a society
+  from discovery: NICE (strength from wording, D9) and NCCN (categories, D7) are assessed per document;
 - one owner per name: an alias row merges into its owner (SSC → SCCM, as the manifest attributes SSC guidelines:
   SCCM lead, ESICM joint); a variant that is another society's code is dropped (CHEST "ACCP", ESPRad "ESPR").
   The loader rejects a code, name or variant naming two societies.
 
-Result: 388 societies, 345 `yes`, 43 `no`. Further changes are edits to the CSV with a `scope_note`.
+Result: 388 societies, 347 `yes`, 41 `no`. The survey is the migration source, not the authority: later changes
+are reviewed edits to the CSV, each with a `scope_note` (including reversing a D12 exclusion); no society is deleted.
 
 Set `in_scope = no` with a reason for:
 
@@ -104,7 +106,7 @@ Set `in_scope = no` with a reason for:
 | `no_guidelines` | GIN, AGREE (methods bodies), FMH-GL (portal) |
 | `endorses_only` | Societies that only endorse other bodies' guidelines (e.g. WSS → AASM) |
 | `not_clinical` | Research or standards bodies without clinical recommendations |
-| `not_graded` | Consensus only (D12), or no graded strength (NICE, NCCN) |
+| `not_graded` | Consensus only (D12, an earlier decision kept as is) |
 
 ### 4.4 Loader
 

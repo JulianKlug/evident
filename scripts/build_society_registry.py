@@ -54,8 +54,8 @@ _DECISIONS = {
     "Cochrane": (Scope.NO, ScopeReason.NO_GUIDELINES, "M6.0 review: systematic reviews, no recommendations"),
     "GRADE": (Scope.NO, ScopeReason.NO_GUIDELINES, "M6.0 review: GRADE Working Group, methods only"),
     "WSS": (Scope.NO, ScopeReason.ENDORSES_ONLY, "M6.0 review: endorses AASM guidelines"),
-    "NICE": (Scope.NO, ScopeReason.NOT_GRADED, "M6.0 review, roadmap exception: no graded strength"),
-    "NCCN": (Scope.NO, ScopeReason.NOT_GRADED, "M6.0 review, roadmap exception: categories, not a strength grading (D7)"),
+    "NICE": (Scope.YES, None, "M6.0 review, roadmap exception: strength from wording, not graded (D9); eligibility per document"),
+    "NCCN": (Scope.YES, None, "M6.0 review, roadmap exception: categories, evidence axis only (D7); eligibility per document"),
     "WHO": (Scope.YES, None, "M6.0 review, roadmap exception: GRADE; mostly website-only, no DOI (M6.1)"),
     "AWMF": (Scope.YES, None, "M6.0 review, roadmap exception: English-language guidelines only (NON_ENGLISH)"),
 }

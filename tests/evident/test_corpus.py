@@ -319,6 +319,7 @@ class TestSearchWindow:
 
 _REPO_SURVEY = os.path.join(os.path.dirname(__file__), "..", "..", "corpus", "grading", "society_grading_survey.csv")
 _SURVEY_ALIASES = {"SSC"}  # survey row merged into SCCM in the registry (one owner per guideline)
+_D12_EXCLUDED = "Excluded"  # survey inclusion value, e.g. "Excluded (D12, 2026-11-19)"
 _SOCIETY_HEADER = ("society,name,name_variants,discipline,subdiscipline,region,guidelines_url,in_scope,scope_reason,"
                    "scope_note,also_in")
 _ESC = "ESC,European Society of Cardiology,,Cardiology,,Europe,https://www.escardio.org,yes,,,"
@@ -384,11 +385,15 @@ class TestLoadSocieties:
         entries = load_manifest(_REPO_MANIFEST)
         assert {e.society for e in entries} | {j for e in entries for j in e.joint_with} <= codes
 
-    def test_repo_registry_is_the_survey_frame(self):
-        # Same societies as the survey; scope keeps its D12 exclusions
+    def test_repo_registry_departs_from_the_survey_only_with_a_note(self):
+        # The survey is the migration source, not the authority: no survey society disappears, and an added
+        # society or a reversed D12 exclusion carries a scope_note
         with open(_REPO_SURVEY, newline="", encoding="utf-8") as f:
             survey = {r["society"]: r["inclusion"] for r in csv.DictReader(f)}
         societies = load_societies(_REPO_SOCIETIES)
 
-        assert {s.code for s in societies} == set(survey) - _SURVEY_ALIASES
-        assert all(s.scope == Scope.NO for s in societies if survey[s.code].startswith("Excluded"))
+        assert set(survey) - _SURVEY_ALIASES <= {s.code for s in societies}
+        undocumented = [s.code for s in societies
+                        if (s.code not in survey or survey[s.code].startswith(_D12_EXCLUDED) and s.scope != Scope.NO)
+                        and not s.scope_note]
+        assert undocumented == []
